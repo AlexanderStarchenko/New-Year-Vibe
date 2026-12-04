@@ -43,7 +43,7 @@ public final class MainActivity extends Activity {
     private SeekBar sbIntensity, sbWind, sbFlakeSize, sbPile, sbDepth3d, sbFrost, sbVolume;
     private TextView lblIntensity, lblWind, lblFlakeSize, lblPile, lblDepth3d, lblFrost, lblVolume;
     private Switch sw3dTilt, swTouch, swFrostCorners, swGarlands, swMountains,
-            swSanta, swWindGusts, swSparkles, swBatterySaver, swFireplace, swSleighBells;
+            swSanta, swWindGusts, swSparkles, swBatterySaver, swSleighBells;
     private Spinner spTheme, spFps;
 
     private TextView txtUpdateStatus;
@@ -236,7 +236,6 @@ public final class MainActivity extends Activity {
         LinearLayout card = makeCard();
         card.addView(makeSectionHeader("Уютный звук (на рабочем столе)"));
 
-        swFireplace = addSwitchRow(card, "Тихий треск камина");
         swSleighBells = addSwitchRow(card, "Звон бубенчиков при пролёте Санты");
 
         SeekRow rVol = addSeekRow(card, "Громкость", 0, 100);
@@ -491,7 +490,6 @@ public final class MainActivity extends Activity {
         swWindGusts.setChecked(cfg.enableWindGusts);
         swSparkles.setChecked(cfg.enableSparkles);
         swBatterySaver.setChecked(cfg.autoBatterySaver);
-        swFireplace.setChecked(cfg.enableFireplaceSound);
         swSleighBells.setChecked(cfg.enableSleighBells);
 
         int themeIdx = Math.max(0, Math.min(2, cfg.theme));
@@ -527,7 +525,6 @@ public final class MainActivity extends Activity {
         cfg.enableWindGusts = swWindGusts.isChecked();
         cfg.enableSparkles = swSparkles.isChecked();
         cfg.autoBatterySaver = swBatterySaver.isChecked();
-        cfg.enableFireplaceSound = swFireplace.isChecked();
         cfg.enableSleighBells = swSleighBells.isChecked();
 
         if (!syncingSpinners) {

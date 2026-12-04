@@ -100,7 +100,6 @@ private:
     HWND chkWindGusts_ = nullptr;
     HWND chkSparkles_ = nullptr;
     HWND chkFrostCorners_ = nullptr;
-    HWND chkFireplaceSound_ = nullptr;
     HWND chkSleighBells_ = nullptr;
 
     // Comboboxes & buttons

@@ -4,8 +4,8 @@
     "versionName": "1.1.0",
     "date": "2026-12-04",
     "exeUrl": "https://raw.githubusercontent.com/AlexanderStarchenko/New-Year-Vibe/main/NewYearVibe.exe",
-    "sha256": "634dfbca6135682ddab8ff556e1e677782968705cfbf10544a96decef0174d67",
-    "changelog": "Усиленные морозные узоры, 3 новогодние темы, уютный треск камина и звон бубенчиков, проверка и установка обновлений прямо из приложения."
+    "sha256": "0e71864787d4d7895f2594f6898ce8837317fbc768534fdf7e27a71d412a7dd6",
+    "changelog": "Усиленные морозные узоры, 3 новогодние темы, звон бубенчиков Санты, проверка и установка обновлений прямо из приложения."
   },
   "versions": [
     {
@@ -13,7 +13,7 @@
       "versionName": "1.1.0",
       "date": "2026-12-04",
       "exeUrl": "https://raw.githubusercontent.com/AlexanderStarchenko/New-Year-Vibe/main/NewYearVibe.exe",
-      "sha256": "634dfbca6135682ddab8ff556e1e677782968705cfbf10544a96decef0174d67",
+      "sha256": "0e71864787d4d7895f2594f6898ce8837317fbc768534fdf7e27a71d412a7dd6",
       "changelog": "Релиз v1.1.0 с проверкой обновлений для Windows."
     }
   ]

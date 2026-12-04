@@ -50,7 +50,6 @@ struct Config {
     bool enableFrostCorners = true;
     float frostIntensity = 0.75f;
 
-    bool enableFireplaceSound = false;
     bool enableSleighBells = false;
     int soundVolume = 35;
 

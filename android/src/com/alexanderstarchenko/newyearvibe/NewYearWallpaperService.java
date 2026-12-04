@@ -166,7 +166,7 @@ public final class NewYearWallpaperService extends WallpaperService {
             updateSensorRegistration();
             AppConfig snap = cfg;
             if (snap != null) {
-                sound.update(snap.enableFireplaceSound, visible, snap.soundVolume);
+                sound.update(visible, snap.soundVolume);
             }
         }
 
@@ -216,7 +216,7 @@ public final class NewYearWallpaperService extends WallpaperService {
                 AppConfig loaded = ConfigStore.load(NewYearWallpaperService.this);
                 cfg = loaded;
                 updateSensorRegistration();
-                sound.update(loaded.enableFireplaceSound, visible, loaded.soundVolume);
+                sound.update(visible, loaded.soundVolume);
                 synchronized (lock) {
                     sim.notifyActivity();
                     lock.notifyAll();

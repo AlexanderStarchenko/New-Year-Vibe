@@ -64,84 +64,6 @@ DWORD SoundEngine::toWaveOutVolume(int volumePercent) {
     return (v16 & 0xFFFFu) | ((v16 & 0xFFFFu) << 16);
 }
 
-void SoundEngine::ensureFireplaceSynthesized() {
-    if (!fireplacePcm_.empty()) return;
-
-    // 4.0 seconds seamless loop at 22050 Hz
-    const size_t totalSamples = kSampleRate * 4;
-    const size_t fadeSamples = 1102; // ~50 ms crossfade
-    std::vector<float> buf(totalSamples + fadeSamples, 0.0f);
-
-    FastRng rng{0x9E3779B9u};
-
-    // 1. Very subtle, ultra-deep warm hearth glow (no mid/high static hiss)
-    float lp1 = 0.0f;
-    float lp2 = 0.0f;
-    float lp3 = 0.0f;
-
-    for (size_t i = 0; i < buf.size(); ++i) {
-        double t = static_cast<double>(i) / static_cast<double>(kSampleRate);
-        float white = rng.nextSigned();
-
-        lp1 = lp1 * 0.988f + white * 0.012f;
-        lp2 = lp2 * 0.982f + lp1 * 0.018f;
-        lp3 = lp3 * 0.975f + lp2 * 0.025f;
-
-        float breath = 0.72f + 0.18f * static_cast<float>(std::sin(kTwoPi * 0.50 * t))
-                             + 0.10f * static_cast<float>(std::sin(kTwoPi * 1.00 * t));
-
-        buf[i] = lp3 * 1.15f * breath;
-    }
-
-    // 2. Soft, natural wood crackle ticks (band-limited so they sound like dry embers, not static)
-    float tickLp = 0.0f;
-    float prevTick = 0.0f;
-    for (int c = 0; c < 42; ++c) {
-        size_t startIdx = static_cast<size_t>(rng.nextFloat01() * static_cast<float>(totalSamples - 400));
-        float amp = 0.04f + 0.14f * std::pow(rng.nextFloat01(), 2.2f);
-        float decaySec = (0.55f + rng.nextFloat01() * 1.25f) * 0.001f;
-        size_t len = static_cast<size_t>(decaySec * static_cast<float>(kSampleRate) * 5.0f);
-        len = std::max<size_t>(18, std::min<size_t>(len, 160));
-
-        for (size_t j = 0; j < len && (startIdx + j) < buf.size(); ++j) {
-            float jt = static_cast<float>(j) / static_cast<float>(kSampleRate);
-            float env = std::exp(-jt / decaySec);
-            float n = rng.nextSigned();
-            tickLp = tickLp * 0.55f + n * 0.45f;
-            float crisp = (tickLp - prevTick) * 0.75f;
-            prevTick = tickLp;
-            buf[startIdx + j] += crisp * amp * env;
-        }
-    }
-
-    // 3. Occasional soft warm woody log pops (85-170 Hz damped impulse)
-    for (int p = 0; p < 12; ++p) {
-        size_t startIdx = static_cast<size_t>(rng.nextFloat01() * static_cast<float>(totalSamples - 500));
-        float amp = 0.05f + 0.08f * rng.nextFloat01();
-        float lowFreq = 85.0f + rng.nextFloat01() * 85.0f;
-        float decaySec = (2.4f + rng.nextFloat01() * 2.2f) * 0.001f;
-        size_t len = std::min<size_t>(320, static_cast<size_t>(decaySec * static_cast<float>(kSampleRate) * 4.0f));
-
-        for (size_t j = 0; j < len && (startIdx + j) < buf.size(); ++j) {
-            float jt = static_cast<float>(j) / static_cast<float>(kSampleRate);
-            float env = std::exp(-jt / decaySec);
-            float thump = std::sin(static_cast<float>(kTwoPi) * lowFreq * jt) * 0.75f + rng.nextSigned() * 0.20f;
-            buf[startIdx + j] += thump * amp * env;
-        }
-    }
-
-    // 4. Crossfade tail into head for click-free loop
-    for (size_t i = 0; i < fadeSamples; ++i) {
-        float alpha = static_cast<float>(i) / static_cast<float>(fadeSamples);
-        buf[i] = buf[i] * alpha + buf[totalSamples + i] * (1.0f - alpha);
-    }
-
-    fireplacePcm_.resize(totalSamples);
-    for (size_t i = 0; i < totalSamples; ++i) {
-        fireplacePcm_[i] = floatToPcm16(buf[i] * 0.52f);
-    }
-}
-
 void SoundEngine::ensureBellsSynthesized() {
     if (!bellsPcm_.empty()) return;
 
@@ -214,21 +136,6 @@ void SoundEngine::ensureBellsSynthesized() {
     }
 }
 
-void SoundEngine::stopFireplace() {
-    if (fireplaceOut_) {
-        waveOutReset(fireplaceOut_);
-        if (fireplacePrepared_) {
-            waveOutUnprepareHeader(fireplaceOut_, &fireplaceHdr_, sizeof(WAVEHDR));
-            fireplacePrepared_ = false;
-        }
-        waveOutClose(fireplaceOut_);
-        fireplaceOut_ = nullptr;
-    }
-    std::memset(&fireplaceHdr_, 0, sizeof(fireplaceHdr_));
-    fireplacePlaying_ = false;
-    lastFireplaceVol_ = -1;
-}
-
 void SoundEngine::stopBells() {
     if (bellsOut_) {
         waveOutReset(bellsOut_);
@@ -242,60 +149,13 @@ void SoundEngine::stopBells() {
     std::memset(&bellsHdr_, 0, sizeof(bellsHdr_));
 }
 
-void SoundEngine::update(bool fireplaceEnabled, bool paused, int volumePercent) {
+void SoundEngine::update(bool paused, int volumePercent) {
     int clampedVol = std::clamp(volumePercent, 0, 100);
     if (paused || clampedVol == 0) {
         stopBells();
     } else if (bellsOut_) {
         waveOutSetVolume(bellsOut_, toWaveOutVolume(clampedVol));
     }
-
-    bool shouldPlay = fireplaceEnabled && !paused && clampedVol > 0;
-
-    if (!shouldPlay) {
-        if (fireplacePlaying_ || fireplaceOut_) {
-            stopFireplace();
-        }
-        return;
-    }
-
-    if (fireplacePlaying_ && fireplaceOut_) {
-        if (clampedVol != lastFireplaceVol_) {
-            waveOutSetVolume(fireplaceOut_, toWaveOutVolume(clampedVol));
-            lastFireplaceVol_ = clampedVol;
-        }
-        return;
-    }
-
-    ensureFireplaceSynthesized();
-    if (fireplacePcm_.empty()) return;
-
-    WAVEFORMATEX wfx = makePcmFormat();
-    if (waveOutOpen(&fireplaceOut_, WAVE_MAPPER, &wfx, 0, 0, CALLBACK_NULL) != MMSYSERR_NOERROR) {
-        fireplaceOut_ = nullptr;
-        return;
-    }
-
-    std::memset(&fireplaceHdr_, 0, sizeof(fireplaceHdr_));
-    fireplaceHdr_.lpData = reinterpret_cast<LPSTR>(fireplacePcm_.data());
-    fireplaceHdr_.dwBufferLength = static_cast<DWORD>(fireplacePcm_.size() * sizeof(int16_t));
-    fireplaceHdr_.dwFlags = WHDR_BEGINLOOP | WHDR_ENDLOOP;
-    fireplaceHdr_.dwLoops = 0xFFFFFFFFu;
-
-    if (waveOutPrepareHeader(fireplaceOut_, &fireplaceHdr_, sizeof(WAVEHDR)) != MMSYSERR_NOERROR) {
-        stopFireplace();
-        return;
-    }
-    fireplacePrepared_ = true;
-
-    waveOutSetVolume(fireplaceOut_, toWaveOutVolume(clampedVol));
-    lastFireplaceVol_ = clampedVol;
-
-    if (waveOutWrite(fireplaceOut_, &fireplaceHdr_, sizeof(WAVEHDR)) != MMSYSERR_NOERROR) {
-        stopFireplace();
-        return;
-    }
-    fireplacePlaying_ = true;
 }
 
 void SoundEngine::playSleighBells(int volumePercent) {
@@ -337,7 +197,6 @@ void SoundEngine::poll() {
 }
 
 void SoundEngine::shutdown() {
-    stopFireplace();
     stopBells();
 }
 
