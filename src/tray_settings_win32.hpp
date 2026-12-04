@@ -20,6 +20,7 @@ struct TrayCallbacks {
     std::function<void()> onTogglePause;
     std::function<void()> onToggleInteractive;
     std::function<void(int)> onSelectPreset;
+    std::function<void()> onCheckUpdates;
     std::function<void()> onExit;
 };
 
@@ -39,6 +40,7 @@ public:
     void recreateTrayIcon();
     void showSettingsWindow();
     void syncUiFromConfig();
+    void setUpdateStatusText(const std::wstring& status, bool busy = false);
     HWND settingsHwnd() const { return settingsHwnd_; }
 
     static constexpr UINT kTrayCallbackMsg = WM_APP + 101;
@@ -106,6 +108,8 @@ private:
     HWND cmbDeleteHotkey_ = nullptr;
     HWND btnResetNow_ = nullptr;
     HWND btnSaveClose_ = nullptr;
+    HWND lblUpdateStatus_ = nullptr;
+    HWND btnCheckUpdates_ = nullptr;
 };
 
 } // namespace nyv

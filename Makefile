@@ -5,12 +5,12 @@ CXX_WIN ?= x86_64-w64-mingw32-g++
 WINDRES ?= x86_64-w64-mingw32-windres
 CXXFLAGS_WIN ?= -std=c++17 -O2 -Isrc -DUNICODE -D_UNICODE
 LDFLAGS_WIN ?= -mwindows -municode -static -static-libgcc -static-libstdc++
-LDLIBS_WIN ?= -lgdiplus -ldwmapi -luser32 -lgdi32 -lshell32 -lcomctl32 -lole32 -luuid -lwinmm
+LDLIBS_WIN ?= -lgdiplus -ldwmapi -luser32 -lgdi32 -lshell32 -lcomctl32 -lole32 -luuid -lwinmm -lwinhttp -lbcrypt
 
 BUILD_DIR := build
 WIN_OBJ_DIR := $(BUILD_DIR)/win
 
-TEST_SRCS := tests/test_snow.cpp src/config.cpp src/window_tracker.cpp src/snow_sim.cpp
+TEST_SRCS := tests/test_snow.cpp src/config.cpp src/window_tracker.cpp src/snow_sim.cpp src/updater_core.cpp
 HDR_DEPS := $(sort $(wildcard src/*.hpp))
 
 WIN_SRCS := $(sort $(wildcard src/*.cpp))

@@ -41,6 +41,7 @@ enum ControlId : int {
     ID_CMB_THEME = 1031,
     ID_BTN_RESET_NOW = 1040,
     ID_BTN_SAVE_CLOSE = 1041,
+    ID_BTN_CHECK_UPDATES = 1042,
 };
 
 enum MenuCmd : UINT {
@@ -72,7 +73,8 @@ enum MenuCmd : UINT {
     IDM_RESET_SNOW = 2030,
     IDM_TOGGLE_PAUSE = 2031,
     IDM_OPEN_SETTINGS = 2032,
-    IDM_EXIT = 2033,
+    IDM_CHECK_UPDATES = 2033,
+    IDM_EXIT = 2034,
 };
 
 int getWindowDpiSafe(HWND hwnd) {
@@ -288,6 +290,7 @@ void TraySettingsWin32::showTrayContextMenu() {
                 IDM_TOGGLE_PAUSE, pauseLabel);
 
     AppendMenuW(root, MF_STRING, IDM_OPEN_SETTINGS, L"Настройки...");
+    AppendMenuW(root, MF_STRING, IDM_CHECK_UPDATES, L"Проверить обновления...");
     AppendMenuW(root, MF_SEPARATOR, 0, nullptr);
     AppendMenuW(root, MF_STRING, IDM_EXIT, L"Выход");
 
@@ -433,6 +436,9 @@ void TraySettingsWin32::showTrayContextMenu() {
     case IDM_OPEN_SETTINGS:
         showSettingsWindow();
         break;
+    case IDM_CHECK_UPDATES:
+        if (callbacks_.onCheckUpdates) callbacks_.onCheckUpdates();
+        break;
     case IDM_EXIT:
         if (callbacks_.onExit) callbacks_.onExit();
         break;
@@ -452,6 +458,15 @@ void TraySettingsWin32::showSettingsWindow() {
     SetForegroundWindow(settingsHwnd_);
 }
 
+void TraySettingsWin32::setUpdateStatusText(const std::wstring& status, bool busy) {
+    if (lblUpdateStatus_) {
+        SetWindowTextW(lblUpdateStatus_, status.c_str());
+    }
+    if (btnCheckUpdates_) {
+        EnableWindow(btnCheckUpdates_, busy ? FALSE : TRUE);
+    }
+}
+
 void TraySettingsWin32::createSettingsWindow() {
     if (settingsHwnd_) return;
 
@@ -465,7 +480,7 @@ void TraySettingsWin32::createSettingsWindow() {
     }
 
     const int clientW = s(560);
-    const int clientH = s(568);
+    const int clientH = s(606);
     DWORD style = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX;
     DWORD exStyle = WS_EX_TOPMOST;
     RECT rc = {0, 0, clientW, clientH};
@@ -631,6 +646,22 @@ void TraySettingsWin32::createSettingsWindow() {
         settingsHwnd_, reinterpret_cast<HMENU>(static_cast<INT_PTR>(ID_BTN_SAVE_CLOSE)),
         hInst_, nullptr);
     setFont(btnSaveClose_);
+
+    y += 42;
+    lblUpdateStatus_ = CreateWindowExW(
+        0, L"STATIC", L"Версия: v1.1.0",
+        WS_CHILD | WS_VISIBLE | SS_LEFT | SS_CENTERIMAGE,
+        s(16), s(y), s(300), s(28),
+        settingsHwnd_, nullptr, hInst_, nullptr);
+    setFont(lblUpdateStatus_);
+
+    btnCheckUpdates_ = CreateWindowExW(
+        0, L"BUTTON", L"Проверить обновления",
+        WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON,
+        s(319), s(y), s(225), s(28),
+        settingsHwnd_, reinterpret_cast<HMENU>(static_cast<INT_PTR>(ID_BTN_CHECK_UPDATES)),
+        hInst_, nullptr);
+    setFont(btnCheckUpdates_);
 
     syncUiFromConfig();
 }
@@ -821,6 +852,10 @@ LRESULT TraySettingsWin32::handleSettingsMsg(HWND hwnd, UINT msg, WPARAM wParam,
         if (id == ID_BTN_SAVE_CLOSE && code == BN_CLICKED) {
             saveConfigNow();
             ShowWindow(hwnd, SW_HIDE);
+            return 0;
+        }
+        if (id == ID_BTN_CHECK_UPDATES && code == BN_CLICKED) {
+            if (callbacks_.onCheckUpdates) callbacks_.onCheckUpdates();
             return 0;
         }
         break;

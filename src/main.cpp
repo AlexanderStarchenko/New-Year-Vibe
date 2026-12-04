@@ -15,6 +15,7 @@
 #include "snow_sim.hpp"
 #include "sound_win32.hpp"
 #include "tray_settings_win32.hpp"
+#include "updater_win32.hpp"
 #include "win32_windows.hpp"
 
 #ifndef DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2
@@ -40,6 +41,7 @@ struct AppState {
     nyv::OverlayWin32 overlay;
     nyv::TraySettingsWin32 tray;
     nyv::SoundEngine soundEngine;
+    nyv::Win32Updater updater;
     HWND ctrlHwnd = nullptr;
     UINT wmTaskbarCreated = 0;
     nyv::DeleteHotkeyMode registeredDeleteHotkey = nyv::DeleteHotkeyMode::CtrlShiftDelete;
@@ -155,6 +157,53 @@ LRESULT CALLBACK ControllerWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lP
             app->tray.handleTrayMessage(wParam, lParam);
             return 0;
         }
+        if (msg == nyv::Win32Updater::kMsgUpdateCheckDone) {
+            auto res = app->updater.takeLastCheckResult();
+            HWND parent = (app->tray.settingsHwnd() && IsWindowVisible(app->tray.settingsHwnd()))
+                ? app->tray.settingsHwnd()
+                : hwnd;
+            if (!res.ok) {
+                app->tray.setUpdateStatusText(L"Ошибка проверки обновлений", false);
+                MessageBoxW(parent, res.message.c_str(), L"New Year Vibe — Обновления",
+                            MB_OK | MB_ICONWARNING | MB_TOPMOST);
+            } else if (res.updateAvailable) {
+                app->tray.setUpdateStatusText(L"Доступна новая версия!", false);
+                std::wstring prompt = res.message + L"\n\nСкачать и установить обновление сейчас? (Резервная копия старой версии будет сохранена в %APPDATA%\\NewYearVibe\\backups)";
+                if (MessageBoxW(parent, prompt.c_str(), L"New Year Vibe — Обновление",
+                                MB_YESNO | MB_ICONINFORMATION | MB_TOPMOST) == IDYES) {
+                    app->tray.setUpdateStatusText(L"Загрузка обновления...", true);
+                    app->updater.startDownloadAsync(hwnd, res.manifest.latest);
+                }
+            } else {
+                app->tray.setUpdateStatusText(L"Версия актуальна (v1.1.0)", false);
+                MessageBoxW(parent, res.message.c_str(), L"New Year Vibe — Обновления",
+                            MB_OK | MB_ICONINFORMATION | MB_TOPMOST);
+            }
+            return 0;
+        }
+        if (msg == nyv::Win32Updater::kMsgUpdateDownloadDone) {
+            auto res = app->updater.takeLastDownloadResult();
+            HWND parent = (app->tray.settingsHwnd() && IsWindowVisible(app->tray.settingsHwnd()))
+                ? app->tray.settingsHwnd()
+                : hwnd;
+            if (!res.ok) {
+                app->tray.setUpdateStatusText(L"Ошибка загрузки обновления", false);
+                MessageBoxW(parent, res.message.c_str(), L"New Year Vibe — Обновление",
+                            MB_OK | MB_ICONERROR | MB_TOPMOST);
+            } else {
+                std::wstring err;
+                if (nyv::Win32Updater::applyStagedUpdateAndRestart(res.stagedExePath, err)) {
+                    nyv::saveConfigToIni(app->configPath, app->cfg);
+                    app->running = false;
+                    PostQuitMessage(0);
+                } else {
+                    app->tray.setUpdateStatusText(L"Не удалось применить обновление", false);
+                    MessageBoxW(parent, err.c_str(), L"New Year Vibe — Обновление",
+                                MB_OK | MB_ICONERROR | MB_TOPMOST);
+                }
+            }
+            return 0;
+        }
         if (msg == WM_HOTKEY) {
             switch (static_cast<int>(wParam)) {
             case HK_RESET_SNOW:
@@ -256,6 +305,12 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR, int) {
         const wchar_t* names[] = {L"Лёгкий снежок", L"Уютный вечер", L"Снегопад", L"Метель"};
         int idx = std::clamp(preset, 0, 3);
         app.overlay.showToast(names[idx], 1.5f);
+    };
+    callbacks.onCheckUpdates = [&]() {
+        if (app.updater.isBusy()) return;
+        app.tray.setUpdateStatusText(L"Проверка обновлений...", true);
+        app.overlay.showToast(L"Проверка обновлений...", 1.5f);
+        app.updater.startCheckAsync(app.ctrlHwnd);
     };
     callbacks.onExit = [&]() {
         app.running = false;
@@ -388,6 +443,7 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR, int) {
     }
 
     nyv::saveConfigToIni(app.configPath, app.cfg);
+    app.updater.shutdown();
     app.soundEngine.shutdown();
     unregisterAllHotkeys(app.ctrlHwnd);
     app.tray.destroy();

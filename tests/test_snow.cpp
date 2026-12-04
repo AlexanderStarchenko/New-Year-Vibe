@@ -1,13 +1,16 @@
 #include "config.hpp"
 #include "snow_sim.hpp"
+#include "updater_core.hpp"
 #include "window_tracker.hpp"
 
 #include <algorithm>
 #include <cassert>
 #include <cmath>
 #include <cstdio>
+#include <fstream>
 #include <iostream>
 #include <numeric>
+#include <sstream>
 #include <string>
 #include <vector>
 
@@ -490,6 +493,60 @@ void testShakenSnowDoesNotReStickWhenDraggingDown() {
     assert(passedBelowTop > 0);
 }
 
+void testWindowsUpdaterCore() {
+    const std::string sampleJson = R"JSON(
+{
+  "latest": {
+    "versionCode": 120,
+    "versionName": "1.2.0",
+    "date": "2026-12-10",
+    "exeUrl": "https://raw.githubusercontent.com/AlexanderStarchenko/New-Year-Vibe/main/NewYearVibe.exe",
+    "sha256": "deadbeef",
+    "changelog": "New effects"
+  },
+  "versions": [
+    {
+      "versionCode": 120,
+      "versionName": "1.2.0",
+      "date": "2026-12-10",
+      "exeUrl": "https://raw.githubusercontent.com/AlexanderStarchenko/New-Year-Vibe/main/NewYearVibe.exe",
+      "sha256": "deadbeef",
+      "changelog": "v1.2.0"
+    },
+    {
+      "versionCode": 110,
+      "versionName": "1.1.0",
+      "date": "2026-12-04",
+      "exeUrl": "https://raw.githubusercontent.com/AlexanderStarchenko/New-Year-Vibe/main/NewYearVibe.exe",
+      "sha256": "cafebabe",
+      "changelog": "v1.1.0"
+    }
+  ]
+}
+)JSON";
+
+    nyv::WindowsManifest mf;
+    assert(nyv::parseWindowsManifest(sampleJson, mf));
+    assert(mf.latest.versionCode == 120);
+    assert(mf.latest.versionName == "1.2.0");
+    assert(mf.versions.size() == 2);
+    assert(nyv::isNewerVersion(120, 110));
+    assert(!nyv::isNewerVersion(110, 110));
+    assert(nyv::verifySha256Hex("DEADBEEF", "deadbeef"));
+    assert(!nyv::verifySha256Hex("0000", "deadbeef"));
+
+    // Validate root version.json if present
+    std::ifstream rootManifest("version.json");
+    if (rootManifest.is_open()) {
+        std::ostringstream ss;
+        ss << rootManifest.rdbuf();
+        nyv::WindowsManifest realMf;
+        assert(nyv::parseWindowsManifest(ss.str(), realMf));
+        assert(realMf.latest.versionCode >= 110);
+        assert(!realMf.latest.sha256.empty());
+    }
+}
+
 } // namespace
 
 int main() {
@@ -502,6 +559,7 @@ int main() {
     testIdleAntiOverflowAndHeightCap();
     testSparkleDistributionAndBounds();
     testShakenSnowDoesNotReStickWhenDraggingDown();
+    testWindowsUpdaterCore();
 
     std::cout << "All NewYearVibe core_sim tests passed!" << std::endl;
     return 0;
