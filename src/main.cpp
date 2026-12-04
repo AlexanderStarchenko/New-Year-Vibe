@@ -1,0 +1,326 @@
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
+#include <commctrl.h>
+#include <objbase.h>
+#include <gdiplus.h>
+#include <shlobj.h>
+
+#include <algorithm>
+#include <string>
+
+#include "config.hpp"
+#include "overlay_win32.hpp"
+#include "snow_sim.hpp"
+#include "tray_settings_win32.hpp"
+#include "win32_windows.hpp"
+
+#ifndef DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2
+#define DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2 (reinterpret_cast<HANDLE>(static_cast<INT_PTR>(-4)))
+#endif
+
+namespace {
+
+constexpr wchar_t kMutexName[] = L"Local\\NewYearVibe_App_Mutex";
+constexpr wchar_t kControllerClass[] = L"NewYearVibeControllerWnd";
+
+enum HotkeyId : int {
+    HK_RESET_SNOW = 1,
+    HK_TOGGLE_PAUSE = 2,
+    HK_TOGGLE_INTERACTIVE = 3,
+};
+
+struct AppState {
+    nyv::Config cfg;
+    std::string configPath;
+    nyv::SnowSim sim;
+    nyv::Win32WindowCollector collector;
+    nyv::OverlayWin32 overlay;
+    nyv::TraySettingsWin32 tray;
+    HWND ctrlHwnd = nullptr;
+    nyv::DeleteHotkeyMode registeredDeleteHotkey = nyv::DeleteHotkeyMode::CtrlShiftDelete;
+    bool running = true;
+    float timeSec = 0.0f;
+};
+
+void enableDpiAwareness() {
+    HMODULE user32 = GetModuleHandleW(L"user32.dll");
+    if (user32) {
+        using SetDpiCtxFn = BOOL(WINAPI*)(HANDLE);
+        auto setCtx = reinterpret_cast<SetDpiCtxFn>(
+            reinterpret_cast<void*>(GetProcAddress(user32, "SetProcessDpiAwarenessContext")));
+        if (setCtx && setCtx(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2)) {
+            return;
+        }
+        using SetDpiAwareFn = BOOL(WINAPI*)();
+        auto setAware = reinterpret_cast<SetDpiAwareFn>(
+            reinterpret_cast<void*>(GetProcAddress(user32, "SetProcessDPIAware")));
+        if (setAware) {
+            setAware();
+        }
+    }
+}
+
+std::string wideToUtf8(const std::wstring& w) {
+    if (w.empty()) return {};
+    int len = WideCharToMultiByte(CP_UTF8, 0, w.c_str(), static_cast<int>(w.size()), nullptr, 0, nullptr, nullptr);
+    if (len <= 0) return {};
+    std::string out(static_cast<size_t>(len), '\0');
+    WideCharToMultiByte(CP_UTF8, 0, w.c_str(), static_cast<int>(w.size()), out.data(), len, nullptr, nullptr);
+    return out;
+}
+
+std::string getConfigFilePath() {
+    wchar_t appData[MAX_PATH] = {};
+    if (SUCCEEDED(SHGetFolderPathW(nullptr, CSIDL_APPDATA, nullptr, SHGFP_TYPE_CURRENT, appData))) {
+        std::wstring dir = std::wstring(appData) + L"\\NewYearVibe";
+        CreateDirectoryW(dir.c_str(), nullptr);
+        return wideToUtf8(dir + L"\\config.ini");
+    }
+    return "config.ini";
+}
+
+void registerDeleteHotkey(HWND hwnd, nyv::DeleteHotkeyMode mode) {
+    UnregisterHotKey(hwnd, HK_RESET_SNOW);
+    UINT mods = (mode == nyv::DeleteHotkeyMode::AltDelete)
+        ? MOD_ALT
+        : (MOD_CONTROL | MOD_SHIFT);
+    RegisterHotKey(hwnd, HK_RESET_SNOW, mods | MOD_NOREPEAT, VK_DELETE);
+}
+
+void registerAllHotkeys(AppState& app) {
+    registerDeleteHotkey(app.ctrlHwnd, app.cfg.deleteHotkey);
+    app.registeredDeleteHotkey = app.cfg.deleteHotkey;
+    RegisterHotKey(app.ctrlHwnd, HK_TOGGLE_PAUSE, MOD_CONTROL | MOD_SHIFT | MOD_NOREPEAT, 'P');
+    RegisterHotKey(app.ctrlHwnd, HK_TOGGLE_INTERACTIVE, MOD_CONTROL | MOD_SHIFT | MOD_NOREPEAT, 'B');
+}
+
+void unregisterAllHotkeys(HWND hwnd) {
+    UnregisterHotKey(hwnd, HK_RESET_SNOW);
+    UnregisterHotKey(hwnd, HK_TOGGLE_PAUSE);
+    UnregisterHotKey(hwnd, HK_TOGGLE_INTERACTIVE);
+}
+
+void triggerResetSnow(AppState& app) {
+    app.sim.resetSnow(true);
+    app.overlay.showToast(L"Снег сброшен", 1.5f);
+}
+
+void triggerTogglePause(AppState& app) {
+    app.cfg.paused = !app.cfg.paused;
+    app.tray.syncUiFromConfig();
+    nyv::saveConfigToIni(app.configPath, app.cfg);
+    if (app.cfg.paused) {
+        app.overlay.showToast(L"Пауза (Ctrl+Shift+P)", 1.5f);
+        // Render one frame so toast is visible before sleeping
+        app.overlay.render(app.sim, app.cfg, app.timeSec, 0.016f);
+    } else {
+        app.overlay.showToast(L"Снегопад возобновлён", 1.5f);
+    }
+}
+
+void triggerToggleInteractive(AppState& app) {
+    app.cfg.interactiveOverlayMode = !app.cfg.interactiveOverlayMode;
+    app.overlay.setInteractiveMode(app.cfg.interactiveOverlayMode);
+    app.tray.syncUiFromConfig();
+    nyv::saveConfigToIni(app.configPath, app.cfg);
+    app.overlay.showToast(
+        app.cfg.interactiveOverlayMode
+            ? L"Режим лепки мышкой: ВКЛ (Ctrl+Shift+B)"
+            : L"Режим лепки мышкой: ВЫКЛ",
+        1.8f);
+}
+
+LRESULT CALLBACK ControllerWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
+    auto* app = reinterpret_cast<AppState*>(GetWindowLongPtrW(hwnd, GWLP_USERDATA));
+
+    if (msg == WM_NCCREATE) {
+        auto* cs = reinterpret_cast<CREATESTRUCTW*>(lParam);
+        app = reinterpret_cast<AppState*>(cs->lpCreateParams);
+        SetWindowLongPtrW(hwnd, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(app));
+        return TRUE;
+    }
+
+    if (app) {
+        if (msg == nyv::TraySettingsWin32::kTrayCallbackMsg) {
+            app->tray.handleTrayMessage(wParam, lParam);
+            return 0;
+        }
+        if (msg == WM_HOTKEY) {
+            switch (static_cast<int>(wParam)) {
+            case HK_RESET_SNOW:
+                triggerResetSnow(*app);
+                break;
+            case HK_TOGGLE_PAUSE:
+                triggerTogglePause(*app);
+                break;
+            case HK_TOGGLE_INTERACTIVE:
+                triggerToggleInteractive(*app);
+                break;
+            default:
+                break;
+            }
+            return 0;
+        }
+        if (msg == WM_ENDSESSION || msg == WM_CLOSE) {
+            nyv::saveConfigToIni(app->configPath, app->cfg);
+            app->running = false;
+            PostQuitMessage(0);
+            return 0;
+        }
+    }
+
+    return DefWindowProcW(hwnd, msg, wParam, lParam);
+}
+
+} // namespace
+
+int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR, int) {
+    HANDLE mutex = CreateMutexW(nullptr, TRUE, kMutexName);
+    if (!mutex || GetLastError() == ERROR_ALREADY_EXISTS) {
+        if (mutex) CloseHandle(mutex);
+        return 0;
+    }
+
+    enableDpiAwareness();
+
+    INITCOMMONCONTROLSEX icc = {};
+    icc.dwSize = sizeof(icc);
+    icc.dwICC = ICC_BAR_CLASSES | ICC_STANDARD_CLASSES;
+    InitCommonControlsEx(&icc);
+
+    Gdiplus::GdiplusStartupInput gdiplusInput;
+    ULONG_PTR gdiplusToken = 0;
+    if (Gdiplus::GdiplusStartup(&gdiplusToken, &gdiplusInput, nullptr) != Gdiplus::Ok) {
+        CloseHandle(mutex);
+        return 1;
+    }
+
+    AppState app;
+    app.configPath = getConfigFilePath();
+    nyv::loadConfigFromIni(app.configPath, app.cfg);
+
+    // Register hidden controller window for tray, hotkeys, and shutdown events
+    WNDCLASSEXW wc = {};
+    wc.cbSize = sizeof(WNDCLASSEXW);
+    wc.lpfnWndProc = ControllerWndProc;
+    wc.hInstance = hInst;
+    wc.lpszClassName = kControllerClass;
+    RegisterClassExW(&wc);
+
+    app.ctrlHwnd = CreateWindowExW(
+        0, kControllerClass, L"NewYearVibeController",
+        WS_OVERLAPPED, 0, 0, 0, 0,
+        nullptr, nullptr, hInst, &app);
+
+    if (!app.ctrlHwnd || !app.overlay.create(hInst)) {
+        if (app.ctrlHwnd) DestroyWindow(app.ctrlHwnd);
+        Gdiplus::GdiplusShutdown(gdiplusToken);
+        CloseHandle(mutex);
+        return 1;
+    }
+
+    app.overlay.setInteractiveMode(app.cfg.interactiveOverlayMode);
+
+    nyv::TrayCallbacks callbacks;
+    callbacks.onConfigChanged = [&]() {
+        if (app.cfg.deleteHotkey != app.registeredDeleteHotkey) {
+            registerDeleteHotkey(app.ctrlHwnd, app.cfg.deleteHotkey);
+            app.registeredDeleteHotkey = app.cfg.deleteHotkey;
+        }
+        app.overlay.setInteractiveMode(app.cfg.interactiveOverlayMode);
+    };
+    callbacks.onResetSnow = [&]() {
+        triggerResetSnow(app);
+    };
+    callbacks.onTogglePause = [&]() {
+        triggerTogglePause(app);
+    };
+    callbacks.onToggleInteractive = [&]() {
+        triggerToggleInteractive(app);
+    };
+    callbacks.onSelectPreset = [&](int preset) {
+        nyv::applyIntensityPreset(app.cfg, preset);
+        const wchar_t* names[] = {L"Лёгкий снежок", L"Уютный вечер", L"Снегопад", L"Метель"};
+        int idx = std::clamp(preset, 0, 3);
+        app.overlay.showToast(names[idx], 1.5f);
+    };
+    callbacks.onExit = [&]() {
+        app.running = false;
+        PostQuitMessage(0);
+    };
+
+    app.tray.init(hInst, app.ctrlHwnd, &app.cfg, app.configPath, std::move(callbacks));
+    registerAllHotkeys(app);
+
+    // Initial desktop snapshot & simulation setup
+    nyv::DesktopSnapshot snap = app.collector.collect(app.overlay.hwnd(), app.tray.settingsHwnd(), 0.016f);
+    app.sim.init(snap.screenWidth, snap.screenHeight, snap.floorY);
+    app.overlay.showToast(L"New Year Vibe запущен ❄", 2.0f);
+
+    LARGE_INTEGER freq = {};
+    LARGE_INTEGER prevTime = {};
+    QueryPerformanceFrequency(&freq);
+    QueryPerformanceCounter(&prevTime);
+
+    MSG msg = {};
+    while (app.running) {
+        while (PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE)) {
+            if (msg.message == WM_QUIT) {
+                app.running = false;
+                break;
+            }
+            HWND settings = app.tray.settingsHwnd();
+            if (settings && IsWindowVisible(settings) && IsDialogMessageW(settings, &msg)) {
+                continue;
+            }
+            TranslateMessage(&msg);
+            DispatchMessageW(&msg);
+        }
+        if (!app.running) break;
+
+        if (app.cfg.paused) {
+            // Sleep cleanly with minimal CPU while paused
+            MsgWaitForMultipleObjects(0, nullptr, FALSE, 250, QS_ALLINPUT);
+            QueryPerformanceCounter(&prevTime);
+            continue;
+        }
+
+        LARGE_INTEGER now = {};
+        QueryPerformanceCounter(&now);
+        float dt = static_cast<float>(now.QuadPart - prevTime.QuadPart) / static_cast<float>(freq.QuadPart);
+        prevTime = now;
+        dt = std::clamp(dt, 0.001f, 0.05f);
+        app.timeSec += dt;
+
+        snap = app.collector.collect(app.overlay.hwnd(), app.tray.settingsHwnd(), dt);
+        if (snap.screenWidth != app.sim.screenWidth() ||
+            snap.screenHeight != app.sim.screenHeight() ||
+            snap.floorY != app.sim.floorY()) {
+            app.sim.resize(snap.screenWidth, snap.screenHeight, snap.floorY);
+        }
+
+        app.sim.step(dt, app.cfg, snap.windows, snap.cursor, snap.idleSeconds);
+        app.overlay.render(app.sim, app.cfg, app.timeSec, dt);
+
+        DWORD targetMs = (app.cfg.targetFps <= 30) ? 33u : 16u;
+        LARGE_INTEGER afterRender = {};
+        QueryPerformanceCounter(&afterRender);
+        DWORD elapsedMs = static_cast<DWORD>(
+            ((afterRender.QuadPart - now.QuadPart) * 1000LL) / freq.QuadPart);
+        DWORD sleepMs = (elapsedMs < targetMs) ? (targetMs - elapsedMs) : 1u;
+        MsgWaitForMultipleObjects(0, nullptr, FALSE, sleepMs, QS_ALLINPUT);
+    }
+
+    nyv::saveConfigToIni(app.configPath, app.cfg);
+    unregisterAllHotkeys(app.ctrlHwnd);
+    app.tray.destroy();
+    app.overlay.destroy();
+    DestroyWindow(app.ctrlHwnd);
+    UnregisterClassW(kControllerClass, hInst);
+
+    Gdiplus::GdiplusShutdown(gdiplusToken);
+    CloseHandle(mutex);
+    return 0;
+}
