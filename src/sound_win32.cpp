@@ -74,59 +74,58 @@ void SoundEngine::ensureFireplaceSynthesized() {
 
     FastRng rng{0x9E3779B9u};
 
-    // 1. Warm low-frequency hearth rumble + gentle ember air
+    // 1. Very subtle, ultra-deep warm hearth glow (no mid/high static hiss)
     float lp1 = 0.0f;
     float lp2 = 0.0f;
-    float midLp = 0.0f;
+    float lp3 = 0.0f;
 
     for (size_t i = 0; i < buf.size(); ++i) {
         double t = static_cast<double>(i) / static_cast<double>(kSampleRate);
         float white = rng.nextSigned();
 
-        lp1 = lp1 * 0.962f + white * 0.038f;
-        lp2 = lp2 * 0.935f + lp1 * 0.065f;
-        midLp = midLp * 0.840f + white * 0.160f;
-        float flameAir = midLp - lp1;
+        lp1 = lp1 * 0.988f + white * 0.012f;
+        lp2 = lp2 * 0.982f + lp1 * 0.018f;
+        lp3 = lp3 * 0.975f + lp2 * 0.025f;
 
-        float breath = 0.74f + 0.14f * static_cast<float>(std::sin(kTwoPi * 0.50 * t))
-                             + 0.08f * static_cast<float>(std::sin(kTwoPi * 1.25 * t))
-                             + 0.04f * static_cast<float>(std::sin(kTwoPi * 0.25 * t));
-        float flameMod = 0.65f + 0.35f * static_cast<float>(std::sin(kTwoPi * 0.75 * t + 1.1));
+        float breath = 0.72f + 0.18f * static_cast<float>(std::sin(kTwoPi * 0.50 * t))
+                             + 0.10f * static_cast<float>(std::sin(kTwoPi * 1.00 * t));
 
-        buf[i] = lp2 * 2.85f * breath + flameAir * 0.095f * flameMod;
+        buf[i] = lp3 * 1.15f * breath;
     }
 
-    // 2. Dry crisp wood crackle ticks (pure short filtered noise bursts, zero high sine ringing)
-    float prevTickNoise = 0.0f;
-    for (int c = 0; c < 52; ++c) {
+    // 2. Soft, natural wood crackle ticks (band-limited so they sound like dry embers, not static)
+    float tickLp = 0.0f;
+    float prevTick = 0.0f;
+    for (int c = 0; c < 42; ++c) {
         size_t startIdx = static_cast<size_t>(rng.nextFloat01() * static_cast<float>(totalSamples - 400));
-        float amp = 0.05f + 0.19f * std::pow(rng.nextFloat01(), 2.1f);
-        float decaySec = (0.45f + rng.nextFloat01() * 1.15f) * 0.001f;
+        float amp = 0.04f + 0.14f * std::pow(rng.nextFloat01(), 2.2f);
+        float decaySec = (0.55f + rng.nextFloat01() * 1.25f) * 0.001f;
         size_t len = static_cast<size_t>(decaySec * static_cast<float>(kSampleRate) * 5.0f);
-        len = std::max<size_t>(18, std::min<size_t>(len, 180));
+        len = std::max<size_t>(18, std::min<size_t>(len, 160));
 
         for (size_t j = 0; j < len && (startIdx + j) < buf.size(); ++j) {
             float jt = static_cast<float>(j) / static_cast<float>(kSampleRate);
             float env = std::exp(-jt / decaySec);
             float n = rng.nextSigned();
-            float crisp = (n - prevTickNoise) * 0.62f;
-            prevTickNoise = n;
+            tickLp = tickLp * 0.55f + n * 0.45f;
+            float crisp = (tickLp - prevTick) * 0.75f;
+            prevTick = tickLp;
             buf[startIdx + j] += crisp * amp * env;
         }
     }
 
-    // 3. Occasional soft warm woody log pops (95-190 Hz damped impulse)
-    for (int p = 0; p < 14; ++p) {
+    // 3. Occasional soft warm woody log pops (85-170 Hz damped impulse)
+    for (int p = 0; p < 12; ++p) {
         size_t startIdx = static_cast<size_t>(rng.nextFloat01() * static_cast<float>(totalSamples - 500));
-        float amp = 0.07f + 0.11f * rng.nextFloat01();
-        float lowFreq = 95.0f + rng.nextFloat01() * 95.0f;
-        float decaySec = (2.2f + rng.nextFloat01() * 2.0f) * 0.001f;
+        float amp = 0.05f + 0.08f * rng.nextFloat01();
+        float lowFreq = 85.0f + rng.nextFloat01() * 85.0f;
+        float decaySec = (2.4f + rng.nextFloat01() * 2.2f) * 0.001f;
         size_t len = std::min<size_t>(320, static_cast<size_t>(decaySec * static_cast<float>(kSampleRate) * 4.0f));
 
         for (size_t j = 0; j < len && (startIdx + j) < buf.size(); ++j) {
             float jt = static_cast<float>(j) / static_cast<float>(kSampleRate);
             float env = std::exp(-jt / decaySec);
-            float thump = std::sin(static_cast<float>(kTwoPi) * lowFreq * jt) * 0.65f + rng.nextSigned() * 0.35f;
+            float thump = std::sin(static_cast<float>(kTwoPi) * lowFreq * jt) * 0.75f + rng.nextSigned() * 0.20f;
             buf[startIdx + j] += thump * amp * env;
         }
     }
@@ -139,7 +138,7 @@ void SoundEngine::ensureFireplaceSynthesized() {
 
     fireplacePcm_.resize(totalSamples);
     for (size_t i = 0; i < totalSamples; ++i) {
-        fireplacePcm_[i] = floatToPcm16(buf[i] * 0.72f);
+        fireplacePcm_[i] = floatToPcm16(buf[i] * 0.52f);
     }
 }
 

@@ -151,66 +151,65 @@ public final class SoundEngineAndroid {
         float[] buf = new float[totalSamples + fadeSamples];
 
         int rng = 0x9E3779B9;
-        float lp1 = 0.0f, lp2 = 0.0f, midLp = 0.0f;
+        float lp1 = 0.0f, lp2 = 0.0f, lp3 = 0.0f;
 
-        // 1. Warm low-frequency fire roar & soft flame flutter
+        // 1. Very subtle, ultra-deep warm hearth glow (no mid/high static hiss)
         for (int i = 0; i < buf.length; i++) {
             double t = i / (double) SAMPLE_RATE;
             rng = nextRng(rng);
             float white = toSigned(rng);
 
-            lp1 = lp1 * 0.962f + white * 0.038f;
-            lp2 = lp2 * 0.935f + lp1 * 0.065f;
-            midLp = midLp * 0.840f + white * 0.160f;
-            float flameAir = midLp - lp1;
+            lp1 = lp1 * 0.988f + white * 0.012f;
+            lp2 = lp2 * 0.982f + lp1 * 0.018f;
+            lp3 = lp3 * 0.975f + lp2 * 0.025f;
 
-            float breath = 0.74f + 0.14f * (float) Math.sin(TWO_PI * 0.50 * t)
-                    + 0.08f * (float) Math.sin(TWO_PI * 1.25 * t)
-                    + 0.04f * (float) Math.sin(TWO_PI * 0.25 * t);
-            float flameMod = 0.65f + 0.35f * (float) Math.sin(TWO_PI * 0.75 * t + 1.1);
+            float breath = 0.72f + 0.18f * (float) Math.sin(TWO_PI * 0.50 * t)
+                    + 0.10f * (float) Math.sin(TWO_PI * 1.00 * t);
 
-            buf[i] = lp2 * 2.85f * breath + flameAir * 0.095f * flameMod;
+            buf[i] = lp3 * 1.15f * breath;
         }
 
-        // 2. Dry crisp wood crackle ticks (pure ultra-short filtered noise bursts, NO bell-like sine tones)
-        float prevTickNoise = 0.0f;
-        for (int c = 0; c < 52; c++) {
+        // 2. Soft, natural wood crackle ticks (band-limited so they sound like dry embers, not static)
+        float tickLp = 0.0f;
+        float prevTick = 0.0f;
+        for (int c = 0; c < 42; c++) {
             rng = nextRng(rng);
             int startIdx = (int) (to01(rng) * (totalSamples - 400));
             rng = nextRng(rng);
-            float amp = 0.05f + 0.19f * (float) Math.pow(to01(rng), 2.1);
+            float amp = 0.04f + 0.14f * (float) Math.pow(to01(rng), 2.2);
             rng = nextRng(rng);
-            float decaySec = (0.45f + to01(rng) * 1.15f) * 0.001f;
-            int len = Math.min(180, Math.max(18, (int) (decaySec * SAMPLE_RATE * 5.0f)));
+            float decaySec = (0.55f + to01(rng) * 1.25f) * 0.001f;
+            int len = Math.min(160, Math.max(18, (int) (decaySec * SAMPLE_RATE * 5.0f)));
 
             for (int j = 0; j < len && (startIdx + j) < buf.length; j++) {
                 float jt = j / (float) SAMPLE_RATE;
                 float env = (float) Math.exp(-jt / decaySec);
                 rng = nextRng(rng);
                 float n = toSigned(rng);
-                float crisp = (n - prevTickNoise) * 0.62f;
-                prevTickNoise = n;
+                tickLp = tickLp * 0.55f + n * 0.45f;
+                float crisp = (tickLp - prevTick) * 0.75f;
+                prevTick = tickLp;
                 buf[startIdx + j] += crisp * amp * env;
             }
         }
 
-        // 3. Occasional soft warm woody log pops (low damped resonance <= 195 Hz, zero metallic chime)
-        for (int p = 0; p < 14; p++) {
+        // 3. Occasional soft warm woody log pops (low damped resonance <= 175 Hz)
+        for (int p = 0; p < 12; p++) {
             rng = nextRng(rng);
             int startIdx = (int) (to01(rng) * (totalSamples - 500));
             rng = nextRng(rng);
-            float amp = 0.07f + 0.11f * to01(rng);
+            float amp = 0.05f + 0.08f * to01(rng);
             rng = nextRng(rng);
-            float lowFreq = 95.0f + to01(rng) * 95.0f;
+            float lowFreq = 85.0f + to01(rng) * 85.0f;
             rng = nextRng(rng);
-            float decaySec = (2.2f + to01(rng) * 2.0f) * 0.001f;
+            float decaySec = (2.4f + to01(rng) * 2.2f) * 0.001f;
             int len = Math.min(320, (int) (decaySec * SAMPLE_RATE * 4.0f));
 
             for (int j = 0; j < len && (startIdx + j) < buf.length; j++) {
                 float jt = j / (float) SAMPLE_RATE;
                 float env = (float) Math.exp(-jt / decaySec);
                 rng = nextRng(rng);
-                float thump = (float) Math.sin(TWO_PI * lowFreq * jt) * 0.65f + toSigned(rng) * 0.35f;
+                float thump = (float) Math.sin(TWO_PI * lowFreq * jt) * 0.75f + toSigned(rng) * 0.20f;
                 buf[startIdx + j] += thump * amp * env;
             }
         }
@@ -222,7 +221,7 @@ public final class SoundEngineAndroid {
 
         fireplacePcm = new short[totalSamples];
         for (int i = 0; i < totalSamples; i++) {
-            float v = Math.max(-1.0f, Math.min(1.0f, buf[i] * 0.72f));
+            float v = Math.max(-1.0f, Math.min(1.0f, buf[i] * 0.52f));
             fireplacePcm[i] = (short) (v * 32767.0f);
         }
     }
