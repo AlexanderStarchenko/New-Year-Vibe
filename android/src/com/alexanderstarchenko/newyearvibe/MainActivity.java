@@ -38,6 +38,8 @@ public final class MainActivity extends Activity {
     private boolean syncingUi = false;
     private boolean syncingSpinners = false;
     private int spinnerSyncToken = 0;
+    private boolean activityVisible = false;
+    private final SoundEngineAndroid previewSound = new SoundEngineAndroid();
 
     // UI Controls
     private SeekBar sbIntensity, sbWind, sbFlakeSize, sbPile, sbDepth3d, sbFrost, sbVolume;
@@ -87,6 +89,27 @@ public final class MainActivity extends Activity {
         setContentView(scroll);
         scroll.requestApplyInsets();
         syncUiFromConfig();
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        activityVisible = true;
+        previewSound.update(this, cfg.enableFireplaceSound, true, cfg.soundVolume);
+    }
+
+    @Override
+    protected void onPause() {
+        activityVisible = false;
+        previewSound.shutdown();
+        super.onPause();
+    }
+
+    @Override
+    protected void onDestroy() {
+        activityVisible = false;
+        previewSound.shutdown();
+        super.onDestroy();
     }
 
     private void buildHeaderCard(LinearLayout root) {
@@ -234,7 +257,7 @@ public final class MainActivity extends Activity {
 
     private void buildAudioCard(LinearLayout root) {
         LinearLayout card = makeCard();
-        card.addView(makeSectionHeader("Уютный звук (на рабочем столе)"));
+        card.addView(makeSectionHeader("Уютный звук (на рабочем столе и при настройке)"));
 
         swFireplace = addSwitchRow(card, "Тихий треск камина");
         swSleighBells = addSwitchRow(card, "Звон бубенчиков при пролёте Санты");
@@ -501,6 +524,7 @@ public final class MainActivity extends Activity {
 
         updateValueLabels();
         syncingUi = false;
+        previewSound.update(this, cfg.enableFireplaceSound, activityVisible, cfg.soundVolume);
         spFps.post(() -> {
             if (spinnerSyncToken == token) {
                 syncingSpinners = false;
@@ -510,6 +534,8 @@ public final class MainActivity extends Activity {
 
     private void applyUiToConfig() {
         if (syncingUi) return;
+        boolean bellsTurnedOn = !cfg.enableSleighBells && swSleighBells.isChecked();
+
         cfg.intensity = sbIntensity.getProgress() / 100.0f;
         cfg.windStrength = (sbWind.getProgress() - 100) / 100.0f;
         cfg.flakeSize = sbFlakeSize.getProgress() / 100.0f;
@@ -539,6 +565,10 @@ public final class MainActivity extends Activity {
         cfg.clamp();
         updateValueLabels();
         ConfigStore.save(this, cfg);
+        previewSound.update(this, cfg.enableFireplaceSound, activityVisible, cfg.soundVolume);
+        if (bellsTurnedOn && activityVisible) {
+            previewSound.playSleighBells(cfg.soundVolume);
+        }
     }
 
     private void updateValueLabels() {

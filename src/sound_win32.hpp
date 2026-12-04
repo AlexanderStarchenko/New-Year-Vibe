@@ -39,8 +39,7 @@ private:
 
     static DWORD toWaveOutVolume(int volumePercent);
 
-    const uint8_t* fireplaceData_ = nullptr;
-    DWORD fireplaceDataBytes_ = 0;
+    std::vector<int16_t> fireplacePcm_;
     std::vector<int16_t> bellsPcm_;
 
     HWAVEOUT fireplaceOut_ = nullptr;

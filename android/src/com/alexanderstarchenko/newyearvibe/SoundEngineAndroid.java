@@ -4,26 +4,38 @@ import android.content.Context;
 import android.media.AudioAttributes;
 import android.media.AudioFormat;
 import android.media.AudioTrack;
-import android.media.MediaPlayer;
+
+import java.io.ByteArrayOutputStream;
+import java.io.InputStream;
 
 public final class SoundEngineAndroid {
     private static final int SAMPLE_RATE = 22050;
     private static final double TWO_PI = Math.PI * 2.0;
 
+    private short[] fireplacePcm;
     private short[] bellsPcm;
 
-    private MediaPlayer fireplacePlayer;
+    private AudioTrack fireplaceTrack;
+    private boolean fireplacePlaying = false;
     private int lastFireplaceVol = -1;
 
     private AudioTrack bellsTrack;
     private long bellsEndTimeMs = 0L;
 
+    private static float toGain(int volumePercent) {
+        int vol = Math.max(0, Math.min(100, volumePercent));
+        if (vol == 0) return 0.0f;
+        return (float) Math.pow(vol / 100.0, 0.75);
+    }
+
     public synchronized void update(Context context, boolean fireplaceEnabled, boolean visible, int volumePercent) {
         int vol = Math.max(0, Math.min(100, volumePercent));
+        float gain = toGain(vol);
+
         if (!visible || vol == 0) {
             stopBells();
         } else if (bellsTrack != null && bellsTrack.getPlayState() == AudioTrack.PLAYSTATE_PLAYING) {
-            bellsTrack.setVolume(vol / 100.0f);
+            bellsTrack.setVolume(gain);
         }
 
         boolean shouldPlay = fireplaceEnabled && visible && vol > 0 && context != null;
@@ -32,18 +44,14 @@ public final class SoundEngineAndroid {
             return;
         }
 
-        float gain = vol / 100.0f;
-        if (fireplacePlayer != null) {
+        if (fireplacePlaying && fireplaceTrack != null) {
             if (vol != lastFireplaceVol) {
-                try {
-                    fireplacePlayer.setVolume(gain, gain);
-                } catch (IllegalStateException ignored) {
-                }
+                fireplaceTrack.setVolume(gain);
                 lastFireplaceVol = vol;
             }
-            if (!fireplacePlayer.isPlaying()) {
+            if (fireplaceTrack.getPlayState() != AudioTrack.PLAYSTATE_PLAYING) {
                 try {
-                    fireplacePlayer.start();
+                    fireplaceTrack.play();
                 } catch (IllegalStateException ignored) {
                     stopFireplace();
                 }
@@ -51,15 +59,41 @@ public final class SoundEngineAndroid {
             return;
         }
 
+        ensureFireplaceLoaded(context);
+        if (fireplacePcm == null || fireplacePcm.length == 0) return;
+
         try {
-            MediaPlayer mp = MediaPlayer.create(context, R.raw.fireplace);
-            if (mp != null) {
-                mp.setLooping(true);
-                mp.setVolume(gain, gain);
-                mp.start();
-                fireplacePlayer = mp;
-                lastFireplaceVol = vol;
+            int bytes = fireplacePcm.length * 2;
+            AudioTrack track = new AudioTrack.Builder()
+                    .setAudioAttributes(new AudioAttributes.Builder()
+                            .setUsage(AudioAttributes.USAGE_MEDIA)
+                            .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                            .build())
+                    .setAudioFormat(new AudioFormat.Builder()
+                            .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                            .setSampleRate(SAMPLE_RATE)
+                            .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                            .build())
+                    .setBufferSizeInBytes(bytes)
+                    .setTransferMode(AudioTrack.MODE_STATIC)
+                    .build();
+
+            if (track.getState() != AudioTrack.STATE_INITIALIZED) {
+                track.release();
+                return;
             }
+            int written = track.write(fireplacePcm, 0, fireplacePcm.length);
+            if (written <= 0) {
+                track.release();
+                return;
+            }
+            track.setLoopPoints(0, fireplacePcm.length, -1);
+            track.setVolume(gain);
+            track.play();
+
+            fireplaceTrack = track;
+            fireplacePlaying = true;
+            lastFireplaceVol = vol;
         } catch (Throwable t) {
             stopFireplace();
         }
@@ -87,8 +121,12 @@ public final class SoundEngineAndroid {
                     .setTransferMode(AudioTrack.MODE_STATIC)
                     .build();
 
+            if (track.getState() != AudioTrack.STATE_INITIALIZED) {
+                track.release();
+                return;
+            }
             track.write(bellsPcm, 0, bellsPcm.length);
-            track.setVolume(vol / 100.0f);
+            track.setVolume(toGain(vol));
             track.play();
 
             bellsTrack = track;
@@ -110,19 +148,20 @@ public final class SoundEngineAndroid {
     }
 
     private void stopFireplace() {
-        if (fireplacePlayer != null) {
+        if (fireplaceTrack != null) {
             try {
-                if (fireplacePlayer.isPlaying()) {
-                    fireplacePlayer.stop();
-                }
+                fireplaceTrack.pause();
+                fireplaceTrack.flush();
+                fireplaceTrack.stop();
             } catch (IllegalStateException ignored) {
             }
             try {
-                fireplacePlayer.release();
+                fireplaceTrack.release();
             } catch (Throwable ignored) {
             }
-            fireplacePlayer = null;
+            fireplaceTrack = null;
         }
+        fireplacePlaying = false;
         lastFireplaceVol = -1;
     }
 
@@ -134,10 +173,57 @@ public final class SoundEngineAndroid {
                 bellsTrack.stop();
             } catch (IllegalStateException ignored) {
             }
-            bellsTrack.release();
+            try {
+                bellsTrack.release();
+            } catch (Throwable ignored) {
+            }
             bellsTrack = null;
         }
         bellsEndTimeMs = 0L;
+    }
+
+    private void ensureFireplaceLoaded(Context context) {
+        if (fireplacePcm != null) return;
+        try (InputStream is = context.getResources().openRawResource(R.raw.fireplace)) {
+            ByteArrayOutputStream bos = new ByteArrayOutputStream(360000);
+            byte[] tmp = new byte[8192];
+            int n;
+            while ((n = is.read(tmp)) > 0) {
+                bos.write(tmp, 0, n);
+            }
+            byte[] wav = bos.toByteArray();
+            if (wav.length < 44) return;
+
+            int dataOffset = -1;
+            int dataSize = 0;
+            int pos = 12;
+            while (pos + 8 <= wav.length) {
+                int chunkSize = (wav[pos + 4] & 0xFF)
+                        | ((wav[pos + 5] & 0xFF) << 8)
+                        | ((wav[pos + 6] & 0xFF) << 16)
+                        | ((wav[pos + 7] & 0xFF) << 24);
+                if (wav[pos] == 'd' && wav[pos + 1] == 'a'
+                        && wav[pos + 2] == 't' && wav[pos + 3] == 'a') {
+                    dataOffset = pos + 8;
+                    dataSize = Math.min(Math.max(0, chunkSize), wav.length - dataOffset);
+                    break;
+                }
+                int step = 8 + Math.max(0, chunkSize) + (chunkSize & 1);
+                if (step <= 8) break;
+                pos += step;
+            }
+            if (dataOffset < 0 || dataSize < 2) return;
+
+            int sampleCount = dataSize / 2;
+            short[] pcm = new short[sampleCount];
+            for (int i = 0; i < sampleCount; i++) {
+                int b0 = wav[dataOffset + i * 2] & 0xFF;
+                int b1 = wav[dataOffset + i * 2 + 1];
+                pcm[i] = (short) ((b1 << 8) | b0);
+            }
+            fireplacePcm = pcm;
+        } catch (Throwable ignored) {
+        }
     }
 
     private void ensureBellsSynthesized() {

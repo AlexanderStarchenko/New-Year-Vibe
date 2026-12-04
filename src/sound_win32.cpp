@@ -60,7 +60,9 @@ SoundEngine::~SoundEngine() {
 
 DWORD SoundEngine::toWaveOutVolume(int volumePercent) {
     int clamped = std::clamp(volumePercent, 0, 100);
-    DWORD v16 = static_cast<DWORD>((clamped * 0xFFFF) / 100);
+    if (clamped == 0) return 0u;
+    double curved = std::pow(static_cast<double>(clamped) / 100.0, 0.75);
+    DWORD v16 = static_cast<DWORD>(std::clamp(curved, 0.0, 1.0) * 65535.0);
     return (v16 & 0xFFFFu) | ((v16 & 0xFFFFu) << 16);
 }
 
@@ -137,7 +139,7 @@ void SoundEngine::ensureBellsSynthesized() {
 }
 
 void SoundEngine::ensureFireplaceLoaded() {
-    if (fireplaceData_ && fireplaceDataBytes_ > 0) return;
+    if (!fireplacePcm_.empty()) return;
     HMODULE hMod = GetModuleHandleW(nullptr);
     HRSRC res = FindResourceW(hMod, MAKEINTRESOURCEW(201), RT_RCDATA);
     if (!res) return;
@@ -146,9 +148,30 @@ void SoundEngine::ensureFireplaceLoaded() {
     DWORD totalSize = SizeofResource(hMod, res);
     const uint8_t* bytes = static_cast<const uint8_t*>(LockResource(mem));
     if (!bytes || totalSize <= 44) return;
-    // Standard 44-byte PCM WAV header -> 22050 Hz, 16-bit mono PCM data
-    fireplaceData_ = bytes + 44;
-    fireplaceDataBytes_ = totalSize - 44;
+
+    DWORD dataOffset = 0;
+    DWORD dataSize = 0;
+    DWORD pos = 12;
+    while (pos + 8 <= totalSize) {
+        DWORD chunkSize = static_cast<DWORD>(bytes[pos + 4])
+                        | (static_cast<DWORD>(bytes[pos + 5]) << 8)
+                        | (static_cast<DWORD>(bytes[pos + 6]) << 16)
+                        | (static_cast<DWORD>(bytes[pos + 7]) << 24);
+        if (bytes[pos] == 'd' && bytes[pos + 1] == 'a'
+                && bytes[pos + 2] == 't' && bytes[pos + 3] == 'a') {
+            dataOffset = pos + 8;
+            dataSize = std::min(chunkSize, totalSize - dataOffset);
+            break;
+        }
+        DWORD step = 8 + chunkSize + (chunkSize & 1u);
+        if (step <= 8 || pos + step < pos) break;
+        pos += step;
+    }
+    if (dataOffset == 0 || dataSize < 2) return;
+
+    const size_t sampleCount = dataSize / sizeof(int16_t);
+    fireplacePcm_.resize(sampleCount);
+    std::memcpy(fireplacePcm_.data(), bytes + dataOffset, sampleCount * sizeof(int16_t));
 }
 
 void SoundEngine::stopFireplace() {
@@ -204,7 +227,7 @@ void SoundEngine::update(bool fireplaceEnabled, bool paused, int volumePercent) 
     }
 
     ensureFireplaceLoaded();
-    if (!fireplaceData_ || fireplaceDataBytes_ == 0) return;
+    if (fireplacePcm_.empty()) return;
 
     WAVEFORMATEX wfx = makePcmFormat();
     if (waveOutOpen(&fireplaceOut_, WAVE_MAPPER, &wfx, 0, 0, CALLBACK_NULL) != MMSYSERR_NOERROR) {
@@ -213,8 +236,8 @@ void SoundEngine::update(bool fireplaceEnabled, bool paused, int volumePercent) 
     }
 
     std::memset(&fireplaceHdr_, 0, sizeof(fireplaceHdr_));
-    fireplaceHdr_.lpData = reinterpret_cast<LPSTR>(const_cast<uint8_t*>(fireplaceData_));
-    fireplaceHdr_.dwBufferLength = fireplaceDataBytes_;
+    fireplaceHdr_.lpData = reinterpret_cast<LPSTR>(fireplacePcm_.data());
+    fireplaceHdr_.dwBufferLength = static_cast<DWORD>(fireplacePcm_.size() * sizeof(int16_t));
     fireplaceHdr_.dwFlags = WHDR_BEGINLOOP | WHDR_ENDLOOP;
     fireplaceHdr_.dwLoops = 0xFFFFFFFFu;
 
