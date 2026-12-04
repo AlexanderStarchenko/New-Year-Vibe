@@ -75,6 +75,8 @@ private:
     HWND tbMaxPile_ = nullptr;
     HWND tbBrushRadius_ = nullptr;
     HWND tbIdleTimeout_ = nullptr;
+    HWND tbFrostIntensity_ = nullptr;
+    HWND tbSoundVolume_ = nullptr;
 
     // Live value labels
     HWND lblIntensity_ = nullptr;
@@ -83,6 +85,8 @@ private:
     HWND lblMaxPile_ = nullptr;
     HWND lblBrushRadius_ = nullptr;
     HWND lblIdleTimeout_ = nullptr;
+    HWND lblFrostIntensity_ = nullptr;
+    HWND lblSoundVolume_ = nullptr;
 
     // Checkboxes
     HWND chkIdleProtection_ = nullptr;
@@ -92,8 +96,12 @@ private:
     HWND chkWindowGarlands_ = nullptr;
     HWND chkSanta_ = nullptr;
     HWND chkWindGustsSparkles_ = nullptr;
+    HWND chkFrostCorners_ = nullptr;
+    HWND chkFireplaceSound_ = nullptr;
+    HWND chkSleighBells_ = nullptr;
 
-    // Hotkey combobox & buttons
+    // Comboboxes & buttons
+    HWND cmbTheme_ = nullptr;
     HWND cmbDeleteHotkey_ = nullptr;
     HWND btnResetNow_ = nullptr;
     HWND btnSaveClose_ = nullptr;

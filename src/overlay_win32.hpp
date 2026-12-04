@@ -13,6 +13,10 @@
 #include "config.hpp"
 #include "snow_sim.hpp"
 
+namespace Gdiplus {
+class Bitmap;
+}
+
 namespace nyv {
 
 class OverlayWin32 {
@@ -36,6 +40,8 @@ private:
     static LRESULT CALLBACK wndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam);
     bool ensureBackBuffer(int width, int height);
     void releaseBackBuffer();
+    void ensureFrostCache(int width, int height, ThemePalette theme, float intensity);
+    void releaseFrostCache();
 
     HWND hwnd_ = nullptr;
     HINSTANCE hInst_ = nullptr;
@@ -46,6 +52,12 @@ private:
     HBITMAP dibBitmap_ = nullptr;
     HGDIOBJ oldBitmap_ = nullptr;
     void* dibBits_ = nullptr;
+
+    Gdiplus::Bitmap* frostCache_ = nullptr;
+    int frostCacheW_ = 0;
+    int frostCacheH_ = 0;
+    ThemePalette frostCacheTheme_ = ThemePalette::ClassicWinter;
+    float frostCacheIntensity_ = -1.0f;
 
     bool interactive_ = false;
     std::wstring toastMessage_;

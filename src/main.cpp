@@ -13,6 +13,7 @@
 #include "config.hpp"
 #include "overlay_win32.hpp"
 #include "snow_sim.hpp"
+#include "sound_win32.hpp"
 #include "tray_settings_win32.hpp"
 #include "win32_windows.hpp"
 
@@ -38,6 +39,7 @@ struct AppState {
     nyv::Win32WindowCollector collector;
     nyv::OverlayWin32 overlay;
     nyv::TraySettingsWin32 tray;
+    nyv::SoundEngine soundEngine;
     HWND ctrlHwnd = nullptr;
     nyv::DeleteHotkeyMode registeredDeleteHotkey = nyv::DeleteHotkeyMode::CtrlShiftDelete;
     bool running = true;
@@ -109,6 +111,7 @@ void triggerResetSnow(AppState& app) {
 
 void triggerTogglePause(AppState& app) {
     app.cfg.paused = !app.cfg.paused;
+    app.soundEngine.update(app.cfg.enableFireplaceSound, app.cfg.paused, app.cfg.soundVolume);
     app.tray.syncUiFromConfig();
     nyv::saveConfigToIni(app.configPath, app.cfg);
     if (app.cfg.paused) {
@@ -222,6 +225,7 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR, int) {
     }
 
     app.overlay.setInteractiveMode(app.cfg.interactiveOverlayMode);
+    app.soundEngine.update(app.cfg.enableFireplaceSound, app.cfg.paused, app.cfg.soundVolume);
 
     nyv::TrayCallbacks callbacks;
     callbacks.onConfigChanged = [&]() {
@@ -230,6 +234,7 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR, int) {
             app.registeredDeleteHotkey = app.cfg.deleteHotkey;
         }
         app.overlay.setInteractiveMode(app.cfg.interactiveOverlayMode);
+        app.soundEngine.update(app.cfg.enableFireplaceSound, app.cfg.paused, app.cfg.soundVolume);
     };
     callbacks.onResetSnow = [&]() {
         triggerResetSnow(app);
@@ -264,6 +269,7 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR, int) {
     QueryPerformanceFrequency(&freq);
     QueryPerformanceCounter(&prevTime);
 
+    bool prevSantaActive = false;
     MSG msg = {};
     while (app.running) {
         while (PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE)) {
@@ -302,6 +308,12 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR, int) {
         }
 
         app.sim.step(dt, app.cfg, snap.windows, snap.cursor, snap.idleSeconds);
+        bool santaActive = app.sim.santa().active;
+        if (!prevSantaActive && santaActive && app.cfg.enableSleighBells && !app.cfg.paused) {
+            app.soundEngine.playSleighBells(app.cfg.soundVolume);
+        }
+        prevSantaActive = santaActive;
+
         app.overlay.render(app.sim, app.cfg, app.timeSec, dt);
 
         DWORD targetMs = (app.cfg.targetFps <= 30) ? 33u : 16u;
@@ -314,6 +326,7 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR, int) {
     }
 
     nyv::saveConfigToIni(app.configPath, app.cfg);
+    app.soundEngine.shutdown();
     unregisterAllHotkeys(app.ctrlHwnd);
     app.tray.destroy();
     app.overlay.destroy();

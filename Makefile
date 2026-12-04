@@ -5,7 +5,7 @@ CXX_WIN ?= x86_64-w64-mingw32-g++
 WINDRES ?= x86_64-w64-mingw32-windres
 CXXFLAGS_WIN ?= -std=c++17 -O2 -Isrc -DUNICODE -D_UNICODE
 LDFLAGS_WIN ?= -mwindows -municode -static -static-libgcc -static-libstdc++
-LDLIBS_WIN ?= -lgdiplus -ldwmapi -luser32 -lgdi32 -lshell32 -lcomctl32 -lole32 -luuid
+LDLIBS_WIN ?= -lgdiplus -ldwmapi -luser32 -lgdi32 -lshell32 -lcomctl32 -lole32 -luuid -lwinmm
 
 BUILD_DIR := build
 WIN_OBJ_DIR := $(BUILD_DIR)/win

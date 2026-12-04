@@ -91,6 +91,14 @@ bool saveConfigToIni(const std::string& path, const Config& cfg) {
     out << "enableSantaSleigh=" << (cfg.enableSantaSleigh ? 1 : 0) << "\n";
     out << "enableSparkles=" << (cfg.enableSparkles ? 1 : 0) << "\n";
     out << "enableWindGusts=" << (cfg.enableWindGusts ? 1 : 0) << "\n";
+    out << "theme=" << static_cast<int>(cfg.theme) << "\n";
+    out << "enableFrostCorners=" << (cfg.enableFrostCorners ? 1 : 0) << "\n";
+    out << "frostIntensity=" << cfg.frostIntensity << "\n";
+
+    out << "\n[Audio]\n";
+    out << "enableFireplaceSound=" << (cfg.enableFireplaceSound ? 1 : 0) << "\n";
+    out << "enableSleighBells=" << (cfg.enableSleighBells ? 1 : 0) << "\n";
+    out << "soundVolume=" << cfg.soundVolume << "\n";
 
     out << "\n[General]\n";
     out << "deleteHotkey=" << static_cast<int>(cfg.deleteHotkey) << "\n";
@@ -161,6 +169,19 @@ bool loadConfigFromIni(const std::string& path, Config& cfg) {
             cfg.enableSparkles = parseBool(val, cfg.enableSparkles);
         } else if (key == "enableWindGusts") {
             cfg.enableWindGusts = parseBool(val, cfg.enableWindGusts);
+        } else if (key == "theme") {
+            int t = clampVal(parseInt(val, static_cast<int>(cfg.theme)), 0, 2);
+            cfg.theme = static_cast<ThemePalette>(t);
+        } else if (key == "enableFrostCorners") {
+            cfg.enableFrostCorners = parseBool(val, cfg.enableFrostCorners);
+        } else if (key == "frostIntensity") {
+            cfg.frostIntensity = clampVal(parseFloat(val, cfg.frostIntensity), 0.0f, 1.0f);
+        } else if (key == "enableFireplaceSound") {
+            cfg.enableFireplaceSound = parseBool(val, cfg.enableFireplaceSound);
+        } else if (key == "enableSleighBells") {
+            cfg.enableSleighBells = parseBool(val, cfg.enableSleighBells);
+        } else if (key == "soundVolume") {
+            cfg.soundVolume = clampVal(parseInt(val, cfg.soundVolume), 0, 100);
         } else if (key == "deleteHotkey") {
             int h = clampVal(parseInt(val, static_cast<int>(cfg.deleteHotkey)), 0, 1);
             cfg.deleteHotkey = static_cast<DeleteHotkeyMode>(h);

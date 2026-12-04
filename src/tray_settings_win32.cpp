@@ -22,6 +22,8 @@ enum ControlId : int {
     ID_TB_MAXPILE = 1004,
     ID_TB_BRUSHRADIUS = 1005,
     ID_TB_IDLETIMEOUT = 1006,
+    ID_TB_FROST = 1007,
+    ID_TB_SOUND_VOLUME = 1008,
 
     ID_CHK_IDLE_PROTECTION = 1010,
     ID_CHK_CURSOR_INTERACTION = 1011,
@@ -30,8 +32,12 @@ enum ControlId : int {
     ID_CHK_WIN_GARLANDS = 1014,
     ID_CHK_SANTA = 1015,
     ID_CHK_WIND_SPARKLES = 1016,
+    ID_CHK_FROST_CORNERS = 1017,
+    ID_CHK_FIREPLACE_SOUND = 1018,
+    ID_CHK_SLEIGH_BELLS = 1019,
 
     ID_CMB_DELETE_HOTKEY = 1020,
+    ID_CMB_THEME = 1021,
     ID_BTN_RESET_NOW = 1030,
     ID_BTN_SAVE_CLOSE = 1031,
 };
@@ -41,6 +47,10 @@ enum MenuCmd : UINT {
     IDM_PRESET_COZY = 2002,
     IDM_PRESET_HEAVY = 2003,
     IDM_PRESET_BLIZZARD = 2004,
+
+    IDM_THEME_CLASSIC = 2005,
+    IDM_THEME_AURORA = 2006,
+    IDM_THEME_GOLDEN = 2007,
 
     IDM_BRUSH_SWEEP = 2010,
     IDM_BRUSH_CLEAR = 2011,
@@ -53,6 +63,10 @@ enum MenuCmd : UINT {
     IDM_TOGGLE_SANTA = 2022,
     IDM_TOGGLE_WIND_GUSTS = 2023,
     IDM_TOGGLE_SPARKLES = 2024,
+    IDM_TOGGLE_FROST_CORNERS = 2025,
+
+    IDM_TOGGLE_FIREPLACE_SOUND = 2026,
+    IDM_TOGGLE_SLEIGH_BELLS = 2027,
 
     IDM_RESET_SNOW = 2030,
     IDM_TOGGLE_PAUSE = 2031,
@@ -174,8 +188,10 @@ void TraySettingsWin32::showTrayContextMenu() {
 
     HMENU root = CreatePopupMenu();
     HMENU intensityMenu = CreatePopupMenu();
+    HMENU themeMenu = CreatePopupMenu();
     HMENU interactMenu = CreatePopupMenu();
     HMENU featuresMenu = CreatePopupMenu();
+    HMENU soundMenu = CreatePopupMenu();
 
     // Intensity presets
     auto checkPreset = [&](int idx) -> UINT {
@@ -190,6 +206,13 @@ void TraySettingsWin32::showTrayContextMenu() {
     AppendMenuW(intensityMenu, MF_STRING | checkPreset(1), IDM_PRESET_COZY, L"Уютный вечер");
     AppendMenuW(intensityMenu, MF_STRING | checkPreset(2), IDM_PRESET_HEAVY, L"Снегопад");
     AppendMenuW(intensityMenu, MF_STRING | checkPreset(3), IDM_PRESET_BLIZZARD, L"Метель");
+
+    // Theme / Palette
+    AppendMenuW(themeMenu, MF_STRING, IDM_THEME_CLASSIC, L"Классическая зима");
+    AppendMenuW(themeMenu, MF_STRING, IDM_THEME_AURORA, L"Северное сияние");
+    AppendMenuW(themeMenu, MF_STRING, IDM_THEME_GOLDEN, L"Золотой праздник");
+    int themeIdx = std::clamp(static_cast<int>(cfg_->theme), 0, 2);
+    CheckMenuRadioItem(themeMenu, 0, 2, static_cast<UINT>(themeIdx), MF_BYPOSITION);
 
     // Interaction mode
     AppendMenuW(interactMenu,
@@ -217,6 +240,9 @@ void TraySettingsWin32::showTrayContextMenu() {
                 MF_STRING | (cfg_->enableWindowGarlands ? MF_CHECKED : MF_UNCHECKED),
                 IDM_TOGGLE_WIN_GARLANDS, L"Гирлянда на активном окне");
     AppendMenuW(featuresMenu,
+                MF_STRING | (cfg_->enableFrostCorners ? MF_CHECKED : MF_UNCHECKED),
+                IDM_TOGGLE_FROST_CORNERS, L"Морозные узоры по углам");
+    AppendMenuW(featuresMenu,
                 MF_STRING | (cfg_->enableSantaSleigh ? MF_CHECKED : MF_UNCHECKED),
                 IDM_TOGGLE_SANTA, L"Пролёт Санты");
     AppendMenuW(featuresMenu,
@@ -226,10 +252,20 @@ void TraySettingsWin32::showTrayContextMenu() {
                 MF_STRING | (cfg_->enableSparkles ? MF_CHECKED : MF_UNCHECKED),
                 IDM_TOGGLE_SPARKLES, L"Блеск снежинок");
 
+    // Cozy sound ("Уютный звук")
+    AppendMenuW(soundMenu,
+                MF_STRING | (cfg_->enableFireplaceSound ? MF_CHECKED : MF_UNCHECKED),
+                IDM_TOGGLE_FIREPLACE_SOUND, L"Треск камина (фон)");
+    AppendMenuW(soundMenu,
+                MF_STRING | (cfg_->enableSleighBells ? MF_CHECKED : MF_UNCHECKED),
+                IDM_TOGGLE_SLEIGH_BELLS, L"Звон бубенчиков Санты");
+
     // Root menu
     AppendMenuW(root, MF_POPUP, reinterpret_cast<UINT_PTR>(intensityMenu), L"Интенсивность");
+    AppendMenuW(root, MF_POPUP, reinterpret_cast<UINT_PTR>(themeMenu), L"Тема / Палитра");
     AppendMenuW(root, MF_POPUP, reinterpret_cast<UINT_PTR>(interactMenu), L"Режим взаимодействия");
     AppendMenuW(root, MF_POPUP, reinterpret_cast<UINT_PTR>(featuresMenu), L"Фишки");
+    AppendMenuW(root, MF_POPUP, reinterpret_cast<UINT_PTR>(soundMenu), L"Уютный звук");
     AppendMenuW(root, MF_SEPARATOR, 0, nullptr);
 
     const wchar_t* resetLabel = (cfg_->deleteHotkey == DeleteHotkeyMode::AltDelete)
@@ -273,6 +309,24 @@ void TraySettingsWin32::showTrayContextMenu() {
         saveConfigNow();
         break;
     }
+    case IDM_THEME_CLASSIC:
+        cfg_->theme = ThemePalette::ClassicWinter;
+        if (callbacks_.onConfigChanged) callbacks_.onConfigChanged();
+        syncUiFromConfig();
+        saveConfigNow();
+        break;
+    case IDM_THEME_AURORA:
+        cfg_->theme = ThemePalette::NorthernLights;
+        if (callbacks_.onConfigChanged) callbacks_.onConfigChanged();
+        syncUiFromConfig();
+        saveConfigNow();
+        break;
+    case IDM_THEME_GOLDEN:
+        cfg_->theme = ThemePalette::GoldenHoliday;
+        if (callbacks_.onConfigChanged) callbacks_.onConfigChanged();
+        syncUiFromConfig();
+        saveConfigNow();
+        break;
     case IDM_BRUSH_SWEEP:
         cfg_->brushMode = BrushToolMode::SweepAndPile;
         if (callbacks_.onConfigChanged) callbacks_.onConfigChanged();
@@ -319,6 +373,12 @@ void TraySettingsWin32::showTrayContextMenu() {
         syncUiFromConfig();
         saveConfigNow();
         break;
+    case IDM_TOGGLE_FROST_CORNERS:
+        cfg_->enableFrostCorners = !cfg_->enableFrostCorners;
+        if (callbacks_.onConfigChanged) callbacks_.onConfigChanged();
+        syncUiFromConfig();
+        saveConfigNow();
+        break;
     case IDM_TOGGLE_SANTA:
         cfg_->enableSantaSleigh = !cfg_->enableSantaSleigh;
         if (callbacks_.onConfigChanged) callbacks_.onConfigChanged();
@@ -333,6 +393,18 @@ void TraySettingsWin32::showTrayContextMenu() {
         break;
     case IDM_TOGGLE_SPARKLES:
         cfg_->enableSparkles = !cfg_->enableSparkles;
+        if (callbacks_.onConfigChanged) callbacks_.onConfigChanged();
+        syncUiFromConfig();
+        saveConfigNow();
+        break;
+    case IDM_TOGGLE_FIREPLACE_SOUND:
+        cfg_->enableFireplaceSound = !cfg_->enableFireplaceSound;
+        if (callbacks_.onConfigChanged) callbacks_.onConfigChanged();
+        syncUiFromConfig();
+        saveConfigNow();
+        break;
+    case IDM_TOGGLE_SLEIGH_BELLS:
+        cfg_->enableSleighBells = !cfg_->enableSleighBells;
         if (callbacks_.onConfigChanged) callbacks_.onConfigChanged();
         syncUiFromConfig();
         saveConfigNow();
@@ -385,7 +457,7 @@ void TraySettingsWin32::createSettingsWindow() {
     }
 
     const int clientW = s(510);
-    const int clientH = s(532);
+    const int clientH = s(666);
     DWORD style = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX;
     RECT rc = {0, 0, clientW, clientH};
     AdjustWindowRectEx(&rc, style, FALSE, 0);
@@ -439,7 +511,7 @@ void TraySettingsWin32::createSettingsWindow() {
     };
 
     int y = 16;
-    const int sliderStep = 36;
+    const int sliderStep = 34;
     addSliderRow(y, L"Интенсивность снегопада:", ID_TB_INTENSITY, 5, 100, 15, tbIntensity_, lblIntensity_);
     y += sliderStep;
     addSliderRow(y, L"Сила ветра:", ID_TB_WIND, -100, 100, 25, tbWind_, lblWind_);
@@ -451,19 +523,23 @@ void TraySettingsWin32::createSettingsWindow() {
     addSliderRow(y, L"Радиус кисти курсора:", ID_TB_BRUSHRADIUS, 15, 100, 15, tbBrushRadius_, lblBrushRadius_);
     y += sliderStep;
     addSliderRow(y, L"Таймаут защиты от простоя:", ID_TB_IDLETIMEOUT, 10, 300, 30, tbIdleTimeout_, lblIdleTimeout_);
-    y += sliderStep + 8;
+    y += sliderStep;
+    addSliderRow(y, L"Морозные узоры (%):", ID_TB_FROST, 0, 100, 20, tbFrostIntensity_, lblFrostIntensity_);
+    y += sliderStep;
+    addSliderRow(y, L"Громкость звука (%):", ID_TB_SOUND_VOLUME, 0, 100, 20, tbSoundVolume_, lblSoundVolume_);
+    y += sliderStep + 6;
 
     auto addCheckbox = [&](int cy, const wchar_t* text, int id, HWND& outChk) {
         outChk = CreateWindowExW(
             0, L"BUTTON", text,
             WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_AUTOCHECKBOX,
-            s(16), s(cy), s(478), s(24),
+            s(16), s(cy), s(478), s(22),
             settingsHwnd_, reinterpret_cast<HMENU>(static_cast<INT_PTR>(id)),
             hInst_, nullptr);
         setFont(outChk);
     };
 
-    const int chkStep = 26;
+    const int chkStep = 24;
     addCheckbox(y, L"Защита от переполнения при простое (не заваливать экран)", ID_CHK_IDLE_PROTECTION, chkIdleProtection_);
     y += chkStep;
     addCheckbox(y, L"Взаимодействие курсором (разгребать / сбивать в кучу)", ID_CHK_CURSOR_INTERACTION, chkCursorInteraction_);
@@ -477,8 +553,33 @@ void TraySettingsWin32::createSettingsWindow() {
     addCheckbox(y, L"Пролёт Санты с оленями", ID_CHK_SANTA, chkSanta_);
     y += chkStep;
     addCheckbox(y, L"Порывы ветра и искры", ID_CHK_WIND_SPARKLES, chkWindGustsSparkles_);
-    y += chkStep + 12;
+    y += chkStep;
+    addCheckbox(y, L"Морозные узоры по углам", ID_CHK_FROST_CORNERS, chkFrostCorners_);
+    y += chkStep;
+    addCheckbox(y, L"Треск камина (фоновый звук)", ID_CHK_FIREPLACE_SOUND, chkFireplaceSound_);
+    y += chkStep;
+    addCheckbox(y, L"Звон бубенчиков при пролёте Санты", ID_CHK_SLEIGH_BELLS, chkSleighBells_);
+    y += chkStep + 10;
 
+    HWND lblTheme = CreateWindowExW(
+        0, L"STATIC", L"Тема оформления:",
+        WS_CHILD | WS_VISIBLE | SS_LEFT | SS_CENTERIMAGE,
+        s(16), s(y), s(195), s(26),
+        settingsHwnd_, nullptr, hInst_, nullptr);
+    setFont(lblTheme);
+
+    cmbTheme_ = CreateWindowExW(
+        0, L"COMBOBOX", L"",
+        WS_CHILD | WS_VISIBLE | WS_TABSTOP | CBS_DROPDOWNLIST | WS_VSCROLL,
+        s(220), s(y), s(274), s(140),
+        settingsHwnd_, reinterpret_cast<HMENU>(static_cast<INT_PTR>(ID_CMB_THEME)),
+        hInst_, nullptr);
+    setFont(cmbTheme_);
+    SendMessageW(cmbTheme_, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"Классическая зима"));
+    SendMessageW(cmbTheme_, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"Северное сияние"));
+    SendMessageW(cmbTheme_, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"Золотой праздник"));
+
+    y += 32;
     HWND lblHotkey = CreateWindowExW(
         0, L"STATIC", L"Горячая клавиша сброса:",
         WS_CHILD | WS_VISIBLE | SS_LEFT | SS_CENTERIMAGE,
@@ -496,7 +597,7 @@ void TraySettingsWin32::createSettingsWindow() {
     SendMessageW(cmbDeleteHotkey_, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"Ctrl + Shift + Delete"));
     SendMessageW(cmbDeleteHotkey_, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"Alt + Delete"));
 
-    y += 44;
+    y += 40;
     btnResetNow_ = CreateWindowExW(
         0, L"BUTTON", L"Сбросить снег сейчас",
         WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON,
@@ -526,6 +627,8 @@ void TraySettingsWin32::syncUiFromConfig() {
     int maxPile = std::clamp(cfg_->maxBottomPilePx, 30, 240);
     int brushRad = std::clamp(cfg_->brushRadiusPx, 15, 100);
     int idleSec = std::clamp(cfg_->idleTimeoutSec, 10, 300);
+    int frostPct = std::clamp(static_cast<int>(std::lround(cfg_->frostIntensity * 100.0f)), 0, 100);
+    int soundVol = std::clamp(cfg_->soundVolume, 0, 100);
 
     SendMessageW(tbIntensity_, TBM_SETPOS, TRUE, intensityPct);
     SendMessageW(tbWind_, TBM_SETPOS, TRUE, windPct);
@@ -533,6 +636,8 @@ void TraySettingsWin32::syncUiFromConfig() {
     SendMessageW(tbMaxPile_, TBM_SETPOS, TRUE, maxPile);
     SendMessageW(tbBrushRadius_, TBM_SETPOS, TRUE, brushRad);
     SendMessageW(tbIdleTimeout_, TBM_SETPOS, TRUE, idleSec);
+    SendMessageW(tbFrostIntensity_, TBM_SETPOS, TRUE, frostPct);
+    SendMessageW(tbSoundVolume_, TBM_SETPOS, TRUE, soundVol);
 
     SendMessageW(chkIdleProtection_, BM_SETCHECK, cfg_->idleProtection ? BST_CHECKED : BST_UNCHECKED, 0);
     SendMessageW(chkCursorInteraction_, BM_SETCHECK, cfg_->cursorInteraction ? BST_CHECKED : BST_UNCHECKED, 0);
@@ -542,6 +647,12 @@ void TraySettingsWin32::syncUiFromConfig() {
     SendMessageW(chkSanta_, BM_SETCHECK, cfg_->enableSantaSleigh ? BST_CHECKED : BST_UNCHECKED, 0);
     SendMessageW(chkWindGustsSparkles_, BM_SETCHECK,
                  (cfg_->enableWindGusts || cfg_->enableSparkles) ? BST_CHECKED : BST_UNCHECKED, 0);
+    SendMessageW(chkFrostCorners_, BM_SETCHECK, cfg_->enableFrostCorners ? BST_CHECKED : BST_UNCHECKED, 0);
+    SendMessageW(chkFireplaceSound_, BM_SETCHECK, cfg_->enableFireplaceSound ? BST_CHECKED : BST_UNCHECKED, 0);
+    SendMessageW(chkSleighBells_, BM_SETCHECK, cfg_->enableSleighBells ? BST_CHECKED : BST_UNCHECKED, 0);
+
+    int themeIdx = std::clamp(static_cast<int>(cfg_->theme), 0, 2);
+    SendMessageW(cmbTheme_, CB_SETCURSEL, themeIdx, 0);
 
     int hotkeyIdx = (cfg_->deleteHotkey == DeleteHotkeyMode::AltDelete) ? 1 : 0;
     SendMessageW(cmbDeleteHotkey_, CB_SETCURSEL, hotkeyIdx, 0);
@@ -577,6 +688,14 @@ void TraySettingsWin32::updateValueLabels() {
     int idleSec = static_cast<int>(SendMessageW(tbIdleTimeout_, TBM_GETPOS, 0, 0));
     swprintf(buf, 64, L"%d сек", idleSec);
     SetWindowTextW(lblIdleTimeout_, buf);
+
+    int frostPct = static_cast<int>(SendMessageW(tbFrostIntensity_, TBM_GETPOS, 0, 0));
+    swprintf(buf, 64, L"%d%%", frostPct);
+    SetWindowTextW(lblFrostIntensity_, buf);
+
+    int soundVol = static_cast<int>(SendMessageW(tbSoundVolume_, TBM_GETPOS, 0, 0));
+    swprintf(buf, 64, L"%d%%", soundVol);
+    SetWindowTextW(lblSoundVolume_, buf);
 }
 
 void TraySettingsWin32::applyTrackbarsToConfig() {
@@ -587,6 +706,8 @@ void TraySettingsWin32::applyTrackbarsToConfig() {
     cfg_->maxBottomPilePx = static_cast<int>(SendMessageW(tbMaxPile_, TBM_GETPOS, 0, 0));
     cfg_->brushRadiusPx = static_cast<int>(SendMessageW(tbBrushRadius_, TBM_GETPOS, 0, 0));
     cfg_->idleTimeoutSec = static_cast<int>(SendMessageW(tbIdleTimeout_, TBM_GETPOS, 0, 0));
+    cfg_->frostIntensity = static_cast<float>(SendMessageW(tbFrostIntensity_, TBM_GETPOS, 0, 0)) / 100.0f;
+    cfg_->soundVolume = static_cast<int>(SendMessageW(tbSoundVolume_, TBM_GETPOS, 0, 0));
     updateValueLabels();
     if (callbacks_.onConfigChanged) callbacks_.onConfigChanged();
 }
@@ -604,6 +725,9 @@ void TraySettingsWin32::applyCheckboxesToConfig() {
     bool ws = (SendMessageW(chkWindGustsSparkles_, BM_GETCHECK, 0, 0) == BST_CHECKED);
     cfg_->enableWindGusts = ws;
     cfg_->enableSparkles = ws;
+    cfg_->enableFrostCorners = (SendMessageW(chkFrostCorners_, BM_GETCHECK, 0, 0) == BST_CHECKED);
+    cfg_->enableFireplaceSound = (SendMessageW(chkFireplaceSound_, BM_GETCHECK, 0, 0) == BST_CHECKED);
+    cfg_->enableSleighBells = (SendMessageW(chkSleighBells_, BM_GETCHECK, 0, 0) == BST_CHECKED);
 
     if (interactiveChanged && callbacks_.onToggleInteractive) {
         // Flip back and let callback toggle consistently (with toast & overlay WS_EX_TRANSPARENT)
@@ -649,8 +773,16 @@ LRESULT TraySettingsWin32::handleSettingsMsg(HWND hwnd, UINT msg, WPARAM wParam,
     case WM_COMMAND: {
         int id = LOWORD(wParam);
         int code = HIWORD(wParam);
-        if (id >= ID_CHK_IDLE_PROTECTION && id <= ID_CHK_WIND_SPARKLES && code == BN_CLICKED) {
+        if (id >= ID_CHK_IDLE_PROTECTION && id <= ID_CHK_SLEIGH_BELLS && code == BN_CLICKED) {
             applyCheckboxesToConfig();
+            return 0;
+        }
+        if (id == ID_CMB_THEME && code == CBN_SELCHANGE && !updatingUi_ && cfg_) {
+            int sel = static_cast<int>(SendMessageW(cmbTheme_, CB_GETCURSEL, 0, 0));
+            sel = std::clamp(sel, 0, 2);
+            cfg_->theme = static_cast<ThemePalette>(sel);
+            if (callbacks_.onConfigChanged) callbacks_.onConfigChanged();
+            saveConfigNow();
             return 0;
         }
         if (id == ID_CMB_DELETE_HOTKEY && code == CBN_SELCHANGE && !updatingUi_ && cfg_) {

@@ -18,6 +18,14 @@ bool approxEqual(float a, float b, float eps = 1e-3f) {
 }
 
 void testConfigIniRoundTripAndPresets() {
+    nyv::Config defaults;
+    assert(defaults.theme == nyv::ThemePalette::ClassicWinter);
+    assert(defaults.enableFrostCorners == true);
+    assert(approxEqual(defaults.frostIntensity, 0.55f));
+    assert(defaults.enableFireplaceSound == false);
+    assert(defaults.enableSleighBells == false);
+    assert(defaults.soundVolume == 35);
+
     nyv::Config cfg;
     cfg.intensity = 0.82f;
     cfg.windStrength = -0.35f;
@@ -39,6 +47,12 @@ void testConfigIniRoundTripAndPresets() {
     cfg.enableSantaSleigh = false;
     cfg.enableSparkles = false;
     cfg.enableWindGusts = false;
+    cfg.theme = nyv::ThemePalette::NorthernLights;
+    cfg.enableFrostCorners = false;
+    cfg.frostIntensity = 0.85f;
+    cfg.enableFireplaceSound = true;
+    cfg.enableSleighBells = true;
+    cfg.soundVolume = 72;
     cfg.deleteHotkey = nyv::DeleteHotkeyMode::AltDelete;
     cfg.paused = true;
     cfg.targetFps = 30;
@@ -68,6 +82,12 @@ void testConfigIniRoundTripAndPresets() {
     assert(loaded.enableSantaSleigh == cfg.enableSantaSleigh);
     assert(loaded.enableSparkles == cfg.enableSparkles);
     assert(loaded.enableWindGusts == cfg.enableWindGusts);
+    assert(loaded.theme == cfg.theme);
+    assert(loaded.enableFrostCorners == cfg.enableFrostCorners);
+    assert(approxEqual(loaded.frostIntensity, cfg.frostIntensity));
+    assert(loaded.enableFireplaceSound == cfg.enableFireplaceSound);
+    assert(loaded.enableSleighBells == cfg.enableSleighBells);
+    assert(loaded.soundVolume == cfg.soundVolume);
     assert(loaded.deleteHotkey == cfg.deleteHotkey);
     assert(loaded.paused == cfg.paused);
     assert(loaded.targetFps == cfg.targetFps);

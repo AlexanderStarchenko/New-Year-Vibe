@@ -15,6 +15,12 @@ enum class BrushToolMode {
     PileUp = 2
 };
 
+enum class ThemePalette {
+    ClassicWinter = 0,
+    NorthernLights = 1,
+    GoldenHoliday = 2
+};
+
 struct Config {
     float intensity = 0.55f;
     float windStrength = 0.15f;
@@ -39,6 +45,14 @@ struct Config {
     bool enableSantaSleigh = true;
     bool enableSparkles = true;
     bool enableWindGusts = true;
+
+    ThemePalette theme = ThemePalette::ClassicWinter;
+    bool enableFrostCorners = true;
+    float frostIntensity = 0.55f;
+
+    bool enableFireplaceSound = false;
+    bool enableSleighBells = false;
+    int soundVolume = 35;
 
     DeleteHotkeyMode deleteHotkey = DeleteHotkeyMode::CtrlShiftDelete;
     bool paused = false;
