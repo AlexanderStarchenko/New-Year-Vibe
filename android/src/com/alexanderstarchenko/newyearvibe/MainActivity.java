@@ -180,14 +180,14 @@ public final class MainActivity extends Activity {
         SeekRow rSize = addSeekRow(card, "Размер снежинок", 50, 200);
         sbFlakeSize = rSize.seek; lblFlakeSize = rSize.value;
 
-        SeekRow rPile = addSeekRow(card, "Макс. высота сугроба", 4, 22);
+        SeekRow rPile = addSeekRow(card, "Прослойка снега снизу", 0, 5);
         sbPile = rPile.seek; lblPile = rPile.value;
 
         SeekRow rDepth = addSeekRow(card, "Глубина 3D-параллакса", 0, 150);
         sbDepth3d = rDepth.seek; lblDepth3d = rDepth.value;
 
         sw3dTilt = addSwitchRow(card, "3D-наклон телефона (гироскоп / гравитация)");
-        swTouch = addSwitchRow(card, "Раздувать и разгребать снег касаниями");
+        swTouch = addSwitchRow(card, "Раздувать и сдвигать снег касаниями");
 
         root.addView(card, cardLayoutParams());
     }
@@ -207,7 +207,7 @@ public final class MainActivity extends Activity {
         swMountains = addSwitchRow(card, "3D-горы и заснеженный лес");
         swSanta = addSwitchRow(card, "Пролёт Санты с оленями");
         swWindGusts = addSwitchRow(card, "Порывы ветра");
-        swSparkles = addSwitchRow(card, "Искрящиеся снежинки и сугроб");
+        swSparkles = addSwitchRow(card, "Искрящиеся снежинки и снег снизу");
 
         root.addView(card, cardLayoutParams());
     }

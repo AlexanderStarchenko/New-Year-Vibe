@@ -35,7 +35,7 @@ public final class TestAndroidCore {
         mod.intensity = 0.92f;
         mod.windStrength = -0.45f;
         mod.flakeSize = 1.65f;
-        mod.maxBottomPileFrac = 0.19f;
+        mod.maxBottomPileFrac = 0.045f;
         mod.enable3dTilt = false;
         mod.depth3dStrength = 1.30f;
         mod.touchInteraction = false;
@@ -77,9 +77,10 @@ public final class TestAndroidCore {
         check(parsed.enableSleighBells == mod.enableSleighBells, "enableSleighBells round-trip");
         check(parsed.soundVolume == mod.soundVolume, "soundVolume round-trip");
 
-        // Backwards compatibility: unknown legacy keys in JSON are safely ignored
-        AppConfig legacy = AppConfig.fromJsonString("{\"doubleTapBottomResets\": true, \"intensity\": 0.50}");
+        // Backwards compatibility: unknown legacy keys in JSON are safely ignored and large piles clamp to 5%
+        AppConfig legacy = AppConfig.fromJsonString("{\"doubleTapBottomResets\": true, \"intensity\": 0.50, \"maxBottomPileFrac\": 0.22}");
         check(approx(legacy.intensity, 0.50f, 1e-3f), "legacy JSON with removed key still parses");
+        check(approx(legacy.maxBottomPileFrac, 0.05f, 1e-4f), "legacy tall snowdrift clamps to thin <= 5% layer");
 
         float prev = -1.0f;
         for (int p = 0; p <= 3; p++) {
@@ -94,12 +95,13 @@ public final class TestAndroidCore {
         SnowSim3D sim = new SnowSim3D();
         AppConfig cfg = new AppConfig();
         cfg.intensity = 1.0f;
-        cfg.maxBottomPileFrac = 0.22f;
+        cfg.maxBottomPileFrac = 0.05f;
         cfg.enableSantaSleigh = false;
         cfg.enableWindGusts = false;
 
-        // Raised baseline clears Android nav bar
-        check(SnowSim3D.PILE_BASE_FRAC >= 0.08f, "PILE_BASE_FRAC raised above nav bar");
+        // Raised baseline clears Android nav bar without giant drifts
+        check(SnowSim3D.PILE_BASE_FRAC >= 0.05f && SnowSim3D.PILE_BASE_FRAC <= 0.06f,
+                "PILE_BASE_FRAC sits neatly above nav bar");
 
         // Verify 3D depth bounds and sparkle range [0..1]
         int sparkling = 0;
@@ -124,25 +126,25 @@ public final class TestAndroidCore {
         sim.step(0.5f, cfg, false, -0.8f, 0.4f, 0.1f);
         check(sim.getCamX() < camX1, "3D parallax camX moves smoothly toward negative tilt/offset");
 
-        // Accumulate bottom pile for ~25s while active
+        // Accumulate thin bottom layer for ~25s while active
         for (int i = 0; i < 600; i++) {
             if (i % 40 == 0) sim.notifyActivity();
             sim.step(1.0f / 24.0f, cfg, false, 0.0f, 0.0f, 0.5f);
         }
 
         float volActive = sim.getTotalPileVolume();
-        check(volActive > 0.5f, "bottom snow drift accumulates while active");
+        check(volActive > 0.5f, "bottom snow layer accumulates while active");
         for (int b = 0; b < SnowSim3D.PILE_BINS; b++) {
-            check(sim.getPileHeight(b) <= 0.2201f, "bottom drift strictly capped at <= 22% screen height");
+            check(sim.getPileHeight(b) <= 0.0501f, "bottom snow layer strictly capped at <= 5% screen height");
         }
 
         // Immediate clamping when maxBottomPileFrac decreases
-        cfg.maxBottomPileFrac = 0.07f;
+        cfg.maxBottomPileFrac = 0.02f;
         sim.step(1.0f / 30.0f, cfg, false, 0.0f, 0.0f, 0.5f);
         for (int b = 0; b < SnowSim3D.PILE_BINS; b++) {
-            check(sim.getPileHeight(b) <= 0.0701f, "pile immediately clamped when maxBottomPileFrac decreases");
+            check(sim.getPileHeight(b) <= 0.0201f, "layer immediately clamped when maxBottomPileFrac decreases");
         }
-        cfg.maxBottomPileFrac = 0.22f;
+        cfg.maxBottomPileFrac = 0.05f;
 
         // Idle timeout (>45s) stops snow accumulation
         for (int i = 0; i < 1000 && !sim.isIdleThrottled(); i++) {
@@ -156,22 +158,22 @@ public final class TestAndroidCore {
         float volAfterIdle = sim.getTotalPileVolume();
         check(volAfterIdle <= volAtIdleStart + 0.01f, "snow does not over-accumulate during idle");
 
-        // Touch sweep & clear interaction in the raised drift zone (above nav bar)
+        // Touch sweep & clear interaction in the raised snow layer zone (above nav bar)
         sim.notifyActivity();
         for (int i = 0; i < 120; i++) {
             sim.step(1.0f / 20.0f, cfg, false, 0.0f, 0.0f, 0.5f);
         }
-        float raisedTouchY = 1.0f - SnowSim3D.PILE_BASE_FRAC - 0.05f;
+        float raisedTouchY = 1.0f - SnowSim3D.PILE_BASE_FRAC - 0.02f;
         float centerBefore = sim.getPileHeight(SnowSim3D.PILE_BINS / 2);
         sim.onTouch(0.5f, raisedTouchY, 0.8f, 0.0f, true, cfg);
         float centerAfterClear = sim.getPileHeight(SnowSim3D.PILE_BINS / 2);
-        check(centerAfterClear < centerBefore, "touch clear in raised drift zone reduces snow height");
+        check(centerAfterClear < centerBefore, "touch clear in raised thin snow zone reduces height");
 
         sim.onTouch(0.25f, raisedTouchY, 1.2f, 0.0f, false, cfg);
         for (int b = 0; b < SnowSim3D.PILE_BINS; b++) {
             float h = sim.getPileHeight(b);
             check(!Float.isNaN(h) && h >= 0.0f && h <= cfg.maxBottomPileFrac + 1e-4f,
-                    "pile remains valid after touch sweep");
+                    "layer remains valid after touch sweep");
         }
 
         // Dynamic flakeSize scaling in fillVertexBuffer(outData, cfg)
@@ -198,18 +200,18 @@ public final class TestAndroidCore {
         }
         check(sim.getActiveFlakeCount() < normalFlakes, "power save mode reduces flake count");
 
-        // Reset snow initializes a smoothed starter drift (non-empty when maxBottomPileFrac > 0)
+        // Reset snow initializes a smoothed thin snow layer (non-empty when maxBottomPileFrac > 0)
         sim.resetSnow(cfg);
         float starterVol = sim.getTotalPileVolume();
         check(starterVol > 0.05f && starterVol <= SnowSim3D.PILE_BINS * cfg.maxBottomPileFrac,
-                "resetSnow seeds smoothed starter drift within cap");
+                "resetSnow seeds smoothed thin snow layer within cap");
     }
 
     private static void testTiltSnowRolling() {
         SnowSim3D sim = new SnowSim3D();
         AppConfig cfg = new AppConfig();
         cfg.intensity = 0.50f;
-        cfg.maxBottomPileFrac = 0.16f;
+        cfg.maxBottomPileFrac = 0.04f;
         cfg.enable3dTilt = true;
         cfg.enableWindGusts = false;
         cfg.windStrength = 0.0f;
@@ -217,7 +219,7 @@ public final class TestAndroidCore {
 
         sim.resetSnow(cfg);
 
-        // Tilt right (tiltX > 0.5f): snow drift mass should roll downhill to the right
+        // Tilt right (tiltX > 0.5f): snow layer mass shifts downhill to the right
         for (int i = 0; i < 150; i++) {
             sim.step(1.0f / 30.0f, cfg, false, 0.85f, 0.0f, 0.5f);
         }
@@ -226,7 +228,7 @@ public final class TestAndroidCore {
         check(rightRightTilt > leftRightTilt, "right tilt (tiltX > 0.5f) shifts snow mass to right");
         checkPileBounds(sim, cfg.maxBottomPileFrac);
 
-        // Tilt left (tiltX < -0.5f): snow drift mass should roll downhill to the left
+        // Tilt left (tiltX < -0.5f): snow layer mass shifts downhill to the left
         for (int i = 0; i < 300; i++) {
             sim.step(1.0f / 30.0f, cfg, false, -0.85f, 0.0f, 0.5f);
         }

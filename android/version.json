@@ -4,8 +4,8 @@
     "versionName": "1.1.0",
     "date": "2026-12-04",
     "apkUrl": "https://raw.githubusercontent.com/AlexanderStarchenko/New-Year-Vibe/main/NewYearVibe.apk",
-    "sha256": "1ec8c005211b34ea45a1b61720c7cafc73091d128f34ddd9782dac0275408575",
-    "changelog": "3D живые обои для Android: объёмный снегопад, параллакс, приподнятый интерактивный сугроб с перекатыванием от наклона, контрастный тёмный интерфейс и система обновлений/отката."
+    "sha256": "5a4a1b8b5d25d74f1ace374c978aaa398de8af658945e0ea91808b1550bdb213",
+    "changelog": "3D живые обои для Android: объёмный снегопад, параллакс, тонкая интерактивная прослойка снега с перекатыванием от наклона и естественный треск костра."
   },
   "versions": [
     {
@@ -13,8 +13,8 @@
       "versionName": "1.1.0",
       "date": "2026-12-04",
       "apkUrl": "https://raw.githubusercontent.com/AlexanderStarchenko/New-Year-Vibe/main/NewYearVibe.apk",
-      "sha256": "1ec8c005211b34ea45a1b61720c7cafc73091d128f34ddd9782dac0275408575",
-      "changelog": "3D живые обои для Android: объёмный снегопад, параллакс, приподнятый интерактивный сугроб с перекатыванием от наклона."
+      "sha256": "5a4a1b8b5d25d74f1ace374c978aaa398de8af658945e0ea91808b1550bdb213",
+      "changelog": "3D живые обои для Android: тонкая прослойка снега над панелью навигации и естественный треск костра."
     }
   ]
 }

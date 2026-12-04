@@ -6,8 +6,8 @@ public final class SnowSim3D {
     public static final int MAX_FLAKES = 520;
     public static final int PILE_BINS = 96;
     public static final int FLOATS_PER_FLAKE = 8;
-    /** Baseline height of the snow drift above the screen bottom (clears Android nav bar). */
-    public static final float PILE_BASE_FRAC = 0.085f;
+    /** Baseline height of the thin snow layer above the screen bottom (clears Android nav bar). */
+    public static final float PILE_BASE_FRAC = 0.052f;
 
     private static final float TWO_PI = (float) (Math.PI * 2.0);
     private static final float Z_MIN = 0.38f;
@@ -111,14 +111,14 @@ public final class SnowSim3D {
         santaActive = false;
         santaTimer = 10.0f;
 
-        float maxCap = (cfg != null) ? clampF(cfg.maxBottomPileFrac, 0.0f, 0.22f) : 0.14f;
-        if (maxCap > 0.0f) {
-            float baseSeed = maxCap * 0.25f;
+        float maxCap = (cfg != null) ? clampF(cfg.maxBottomPileFrac, 0.0f, 0.05f) : 0.03f;
+        if (maxCap > 0.001f) {
+            float baseSeed = maxCap * 0.65f;
             for (int b = 0; b < PILE_BINS; b++) {
                 float t = b / (float) (PILE_BINS - 1);
-                float wave = 0.86f
-                        + 0.20f * (float) Math.sin(t * Math.PI * 2.3f + 0.6f)
-                        + 0.09f * (float) Math.cos(t * Math.PI * 5.1f);
+                float wave = 0.88f
+                        + 0.09f * (float) Math.sin(t * Math.PI * 2.3f + 0.6f)
+                        + 0.05f * (float) Math.cos(t * Math.PI * 5.1f);
                 bottomPile[b] = clampF(baseSeed * wave, 0.0f, maxCap);
             }
             relaxPile(maxCap, 3);
@@ -200,7 +200,7 @@ public final class SnowSim3D {
             }
         }
 
-        float maxPileCap = clampF(cfg.maxBottomPileFrac, 0.0f, 0.22f);
+        float maxPileCap = clampF(cfg.maxBottomPileFrac, 0.0f, 0.05f);
         // Immediately clamp existing pile columns when maxBottomPileFrac decreases
         for (int b = 0; b < PILE_BINS; b++) {
             if (bottomPile[b] > maxPileCap) {
@@ -208,7 +208,7 @@ public final class SnowSim3D {
             }
         }
 
-        float accumAmount = idleThrottled ? 0.0f : (0.0011f * (0.65f + cfg.intensity * 0.65f));
+        float accumAmount = idleThrottled ? 0.0f : (0.00045f * (0.65f + cfg.intensity * 0.65f));
         float camShiftX = camX * 0.45f;
         float camShiftY = camY * 0.45f;
 
@@ -289,7 +289,7 @@ public final class SnowSim3D {
                         float avail = bottomPile[b];
                         float room = maxPileCap - bottomPile[b + 1];
                         if (avail > 0.0001f && room > 0.0f) {
-                            float slopeBias = clampF(1.0f + (avail - bottomPile[b + 1]) * 18.0f, 0.25f, 1.8f);
+                            float slopeBias = clampF(1.0f + (avail - bottomPile[b + 1]) * 35.0f, 0.35f, 1.8f);
                             float transfer = Math.min(avail * 0.5f, Math.min(room, avail * fluxRate * slopeBias));
                             bottomPile[b] -= transfer;
                             bottomPile[b + 1] += transfer;
@@ -300,7 +300,7 @@ public final class SnowSim3D {
                         float avail = bottomPile[b];
                         float room = maxPileCap - bottomPile[b - 1];
                         if (avail > 0.0001f && room > 0.0f) {
-                            float slopeBias = clampF(1.0f + (avail - bottomPile[b - 1]) * 18.0f, 0.25f, 1.8f);
+                            float slopeBias = clampF(1.0f + (avail - bottomPile[b - 1]) * 35.0f, 0.35f, 1.8f);
                             float transfer = Math.min(avail * 0.5f, Math.min(room, avail * fluxRate * slopeBias));
                             bottomPile[b] -= transfer;
                             bottomPile[b - 1] += transfer;
@@ -312,9 +312,9 @@ public final class SnowSim3D {
 
         // Subtle sublimation when idle so high peaks gently settle
         if (idleThrottled) {
-            float subl = 0.00045f * dt;
+            float subl = 0.00035f * dt;
             for (int b = 0; b < PILE_BINS; b++) {
-                if (bottomPile[b] > maxPileCap * 0.35f) {
+                if (bottomPile[b] > maxPileCap * 0.45f) {
                     bottomPile[b] = Math.max(0.0f, bottomPile[b] - subl);
                 }
             }
@@ -350,7 +350,7 @@ public final class SnowSim3D {
     }
 
     private void relaxPile(float maxCap, int passes) {
-        final float maxDiff = 0.0085f;
+        final float maxDiff = 0.0022f;
         for (int p = 0; p < passes; p++) {
             for (int i = 0; i < PILE_BINS - 1; i++) {
                 float diff = bottomPile[i] - bottomPile[i + 1];
@@ -419,11 +419,11 @@ public final class SnowSim3D {
             }
         }
 
-        float maxCap = (cfg != null) ? clampF(cfg.maxBottomPileFrac, 0.0f, 0.22f) : 0.14f;
-        float minHitNormY = 1.0f - PILE_BASE_FRAC - maxCap - 0.16f;
-        float maxHitNormY = 1.0f - PILE_BASE_FRAC * 0.25f;
-        // Affect bottom pile if touch is in the raised snow drift zone above the nav bar
-        if (normY >= minHitNormY && normY <= maxHitNormY) {
+        float maxCap = (cfg != null) ? clampF(cfg.maxBottomPileFrac, 0.0f, 0.05f) : 0.03f;
+        float minHitNormY = 1.0f - PILE_BASE_FRAC - maxCap - 0.14f;
+        float maxHitNormY = 1.0f - PILE_BASE_FRAC * 0.20f;
+        // Affect bottom thin snow layer if touch is above the nav bar
+        if (maxCap > 0.001f && normY >= minHitNormY && normY <= maxHitNormY) {
             int centerBin = Math.max(0, Math.min(PILE_BINS - 1, (int) (clampF(normX, 0.0f, 1.0f) * PILE_BINS)));
             int radBins = 7;
             float displacedLeft = 0.0f;

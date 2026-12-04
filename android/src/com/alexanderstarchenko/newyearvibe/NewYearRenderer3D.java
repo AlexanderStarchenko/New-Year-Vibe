@@ -327,7 +327,7 @@ public final class NewYearRenderer3D {
     }
 
     private void drawBottomPile(SnowSim3D sim, AppConfig cfg, float time, int theme) {
-        if (sim.getTotalPileVolume() <= 0.001f && cfg.maxBottomPileFrac <= 0.001f) return;
+        if (cfg.maxBottomPileFrac <= 0.001f || sim.getTotalPileVolume() <= 0.001f) return;
 
         int pi = 0;
         for (int i = 0; i < SnowSim3D.PILE_BINS; i++) {

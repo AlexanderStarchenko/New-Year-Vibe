@@ -6,7 +6,7 @@ public final class AppConfig {
     public float intensity = 0.60f;
     public float windStrength = 0.15f;
     public float flakeSize = 1.0f;
-    public float maxBottomPileFrac = 0.14f;
+    public float maxBottomPileFrac = 0.03f;
 
     public boolean enable3dTilt = true;
     public float depth3dStrength = 0.85f;
@@ -60,7 +60,7 @@ public final class AppConfig {
         intensity = clampF(intensity, 0.05f, 1.0f);
         windStrength = clampF(windStrength, -1.0f, 1.0f);
         flakeSize = clampF(flakeSize, 0.5f, 2.0f);
-        maxBottomPileFrac = clampF(maxBottomPileFrac, 0.04f, 0.22f);
+        maxBottomPileFrac = clampF(maxBottomPileFrac, 0.0f, 0.05f);
         depth3dStrength = clampF(depth3dStrength, 0.0f, 1.5f);
         theme = Math.max(0, Math.min(2, theme));
         frostIntensity = clampF(frostIntensity, 0.0f, 1.0f);
