@@ -50,7 +50,6 @@ public final class TestAndroidCore {
         mod.targetFps = 30;
         mod.autoBatterySaver = false;
         mod.enableFireplaceSound = true;
-        mod.enableSleighBells = true;
         mod.soundVolume = 77;
 
         String json = mod.toJsonString();
@@ -74,7 +73,6 @@ public final class TestAndroidCore {
         check(parsed.targetFps == mod.targetFps, "targetFps round-trip");
         check(parsed.autoBatterySaver == mod.autoBatterySaver, "autoBatterySaver round-trip");
         check(parsed.enableFireplaceSound == mod.enableFireplaceSound, "enableFireplaceSound round-trip");
-        check(parsed.enableSleighBells == mod.enableSleighBells, "enableSleighBells round-trip");
         check(parsed.soundVolume == mod.soundVolume, "soundVolume round-trip");
 
         // Backwards compatibility: unknown legacy keys in JSON are safely ignored and large piles clamp to 5%

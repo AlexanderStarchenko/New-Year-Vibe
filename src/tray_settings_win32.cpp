@@ -36,7 +36,6 @@ enum ControlId : int {
     ID_CHK_SPARKLES = 1017,
     ID_CHK_FROST_CORNERS = 1018,
     ID_CHK_FIREPLACE_SOUND = 1019,
-    ID_CHK_SLEIGH_BELLS = 1020,
 
     ID_CMB_DELETE_HOTKEY = 1030,
     ID_CMB_THEME = 1031,
@@ -69,7 +68,6 @@ enum MenuCmd : UINT {
     IDM_TOGGLE_FROST_CORNERS = 2025,
 
     IDM_TOGGLE_FIREPLACE_SOUND = 2026,
-    IDM_TOGGLE_SLEIGH_BELLS = 2027,
 
     IDM_RESET_SNOW = 2030,
     IDM_TOGGLE_PAUSE = 2031,
@@ -267,9 +265,6 @@ void TraySettingsWin32::showTrayContextMenu() {
     AppendMenuW(soundMenu,
                 MF_STRING | (cfg_->enableFireplaceSound ? MF_CHECKED : MF_UNCHECKED),
                 IDM_TOGGLE_FIREPLACE_SOUND, L"Треск камина (фон)");
-    AppendMenuW(soundMenu,
-                MF_STRING | (cfg_->enableSleighBells ? MF_CHECKED : MF_UNCHECKED),
-                IDM_TOGGLE_SLEIGH_BELLS, L"Звон бубенчиков Санты");
 
     // Root menu
     AppendMenuW(root, MF_POPUP, reinterpret_cast<UINT_PTR>(intensityMenu), L"Интенсивность");
@@ -411,12 +406,6 @@ void TraySettingsWin32::showTrayContextMenu() {
         break;
     case IDM_TOGGLE_FIREPLACE_SOUND:
         cfg_->enableFireplaceSound = !cfg_->enableFireplaceSound;
-        if (callbacks_.onConfigChanged) callbacks_.onConfigChanged();
-        syncUiFromConfig();
-        saveConfigNow();
-        break;
-    case IDM_TOGGLE_SLEIGH_BELLS:
-        cfg_->enableSleighBells = !cfg_->enableSleighBells;
         if (callbacks_.onConfigChanged) callbacks_.onConfigChanged();
         syncUiFromConfig();
         saveConfigNow();
@@ -590,9 +579,6 @@ void TraySettingsWin32::createSettingsWindow() {
 
     addCheckboxAt(col0X, y, col0W, L"Блеск снежинок", ID_CHK_SPARKLES, chkSparkles_);
     addCheckboxAt(col1X, y, col1W, L"Треск камина (фоновый звук)", ID_CHK_FIREPLACE_SOUND, chkFireplaceSound_);
-    y += chkStep;
-
-    addCheckboxAt(col0X, y, col0W, L"Звон бубенчиков Санты", ID_CHK_SLEIGH_BELLS, chkSleighBells_);
     y += chkStep + 10;
 
     HWND lblTheme = CreateWindowExW(
@@ -700,7 +686,6 @@ void TraySettingsWin32::syncUiFromConfig() {
     SendMessageW(chkSparkles_, BM_SETCHECK, cfg_->enableSparkles ? BST_CHECKED : BST_UNCHECKED, 0);
     SendMessageW(chkFrostCorners_, BM_SETCHECK, cfg_->enableFrostCorners ? BST_CHECKED : BST_UNCHECKED, 0);
     SendMessageW(chkFireplaceSound_, BM_SETCHECK, cfg_->enableFireplaceSound ? BST_CHECKED : BST_UNCHECKED, 0);
-    SendMessageW(chkSleighBells_, BM_SETCHECK, cfg_->enableSleighBells ? BST_CHECKED : BST_UNCHECKED, 0);
 
     int themeIdx = std::clamp(static_cast<int>(cfg_->theme), 0, 2);
     SendMessageW(cmbTheme_, CB_SETCURSEL, themeIdx, 0);
@@ -777,7 +762,6 @@ void TraySettingsWin32::applyCheckboxesToConfig() {
     cfg_->enableSparkles = (SendMessageW(chkSparkles_, BM_GETCHECK, 0, 0) == BST_CHECKED);
     cfg_->enableFrostCorners = (SendMessageW(chkFrostCorners_, BM_GETCHECK, 0, 0) == BST_CHECKED);
     cfg_->enableFireplaceSound = (SendMessageW(chkFireplaceSound_, BM_GETCHECK, 0, 0) == BST_CHECKED);
-    cfg_->enableSleighBells = (SendMessageW(chkSleighBells_, BM_GETCHECK, 0, 0) == BST_CHECKED);
 
     if (interactiveChanged && callbacks_.onToggleInteractive) {
         // Flip back and let callback toggle consistently (with toast & overlay WS_EX_TRANSPARENT)
@@ -828,7 +812,7 @@ LRESULT TraySettingsWin32::handleSettingsMsg(HWND hwnd, UINT msg, WPARAM wParam,
     case WM_COMMAND: {
         int id = LOWORD(wParam);
         int code = HIWORD(wParam);
-        if (id >= ID_CHK_IDLE_PROTECTION && id <= ID_CHK_SLEIGH_BELLS && code == BN_CLICKED) {
+        if (id >= ID_CHK_IDLE_PROTECTION && id <= ID_CHK_FIREPLACE_SOUND && code == BN_CLICKED) {
             applyCheckboxesToConfig();
             return 0;
         }

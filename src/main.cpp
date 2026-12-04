@@ -339,7 +339,6 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR, int) {
     QueryPerformanceCounter(&prevTime);
     LARGE_INTEGER nextFrameTime = prevTime;
 
-    bool prevSantaActive = false;
     bool overlayHiddenForPause = false;
     MSG msg = {};
     while (app.running) {
@@ -356,8 +355,6 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR, int) {
             DispatchMessageW(&msg);
         }
         if (!app.running) break;
-
-        app.soundEngine.poll();
 
         if (app.cfg.paused) {
             if (app.overlay.hasActiveToast()) {
@@ -434,12 +431,6 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR, int) {
         }
 
         app.sim.step(dt, app.cfg, snap.windows, snap.cursor, snap.idleSeconds);
-        bool santaActive = app.sim.santa().active;
-        if (!prevSantaActive && santaActive && app.cfg.enableSleighBells && !app.cfg.paused) {
-            app.soundEngine.playSleighBells(app.cfg.soundVolume);
-        }
-        prevSantaActive = santaActive;
-
         app.overlay.render(app.sim, app.cfg, app.timeSec, dt);
     }
 

@@ -45,7 +45,7 @@ public final class MainActivity extends Activity {
     private SeekBar sbIntensity, sbWind, sbFlakeSize, sbPile, sbDepth3d, sbFrost, sbVolume;
     private TextView lblIntensity, lblWind, lblFlakeSize, lblPile, lblDepth3d, lblFrost, lblVolume;
     private Switch sw3dTilt, swTouch, swFrostCorners, swGarlands, swMountains,
-            swSanta, swWindGusts, swSparkles, swBatterySaver, swFireplace, swSleighBells;
+            swSanta, swWindGusts, swSparkles, swBatterySaver, swFireplace;
     private Spinner spTheme, spFps;
 
     private TextView txtUpdateStatus;
@@ -262,7 +262,6 @@ public final class MainActivity extends Activity {
         card.addView(makeSectionHeader("Уютный звук (на рабочем столе и при настройке)"));
 
         swFireplace = addSwitchRow(card, "Тихий треск камина");
-        swSleighBells = addSwitchRow(card, "Звон бубенчиков при пролёте Санты");
 
         SeekRow rVol = addSeekRow(card, "Громкость", 0, 100);
         sbVolume = rVol.seek; lblVolume = rVol.value;
@@ -550,7 +549,6 @@ public final class MainActivity extends Activity {
         swSparkles.setChecked(cfg.enableSparkles);
         swBatterySaver.setChecked(cfg.autoBatterySaver);
         swFireplace.setChecked(cfg.enableFireplaceSound);
-        swSleighBells.setChecked(cfg.enableSleighBells);
 
         int themeIdx = Math.max(0, Math.min(2, cfg.theme));
         spTheme.setSelection(themeIdx, false);
@@ -569,7 +567,6 @@ public final class MainActivity extends Activity {
 
     private void applyUiToConfig() {
         if (syncingUi) return;
-        boolean bellsTurnedOn = !cfg.enableSleighBells && swSleighBells.isChecked();
 
         cfg.intensity = sbIntensity.getProgress() / 100.0f;
         cfg.windStrength = (sbWind.getProgress() - 100) / 100.0f;
@@ -589,7 +586,6 @@ public final class MainActivity extends Activity {
         cfg.enableSparkles = swSparkles.isChecked();
         cfg.autoBatterySaver = swBatterySaver.isChecked();
         cfg.enableFireplaceSound = swFireplace.isChecked();
-        cfg.enableSleighBells = swSleighBells.isChecked();
 
         if (!syncingSpinners) {
             cfg.theme = spTheme.getSelectedItemPosition();
@@ -601,9 +597,6 @@ public final class MainActivity extends Activity {
         updateValueLabels();
         ConfigStore.save(this, cfg);
         previewSound.update(this, cfg.enableFireplaceSound, activityVisible, cfg.soundVolume);
-        if (bellsTurnedOn && activityVisible) {
-            previewSound.playSleighBells(cfg.soundVolume);
-        }
     }
 
     private void updateValueLabels() {

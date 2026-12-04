@@ -26,7 +26,6 @@ void testConfigIniRoundTripAndPresets() {
     assert(defaults.enableFrostCorners == true);
     assert(approxEqual(defaults.frostIntensity, 0.75f));
     assert(defaults.enableFireplaceSound == false);
-    assert(defaults.enableSleighBells == false);
     assert(defaults.soundVolume == 35);
 
     nyv::Config cfg;
@@ -54,7 +53,6 @@ void testConfigIniRoundTripAndPresets() {
     cfg.enableFrostCorners = false;
     cfg.frostIntensity = 0.85f;
     cfg.enableFireplaceSound = true;
-    cfg.enableSleighBells = true;
     cfg.soundVolume = 72;
     cfg.deleteHotkey = nyv::DeleteHotkeyMode::AltDelete;
     cfg.paused = true;
@@ -89,7 +87,6 @@ void testConfigIniRoundTripAndPresets() {
     assert(loaded.enableFrostCorners == cfg.enableFrostCorners);
     assert(approxEqual(loaded.frostIntensity, cfg.frostIntensity));
     assert(loaded.enableFireplaceSound == cfg.enableFireplaceSound);
-    assert(loaded.enableSleighBells == cfg.enableSleighBells);
     assert(loaded.soundVolume == cfg.soundVolume);
     assert(loaded.deleteHotkey == cfg.deleteHotkey);
     assert(loaded.paused == cfg.paused);

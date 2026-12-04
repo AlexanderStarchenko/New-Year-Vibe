@@ -98,7 +98,6 @@ bool saveConfigToIni(const std::string& path, const Config& cfg) {
 
     out << "\n[Audio]\n";
     out << "enableFireplaceSound=" << (cfg.enableFireplaceSound ? 1 : 0) << "\n";
-    out << "enableSleighBells=" << (cfg.enableSleighBells ? 1 : 0) << "\n";
     out << "soundVolume=" << cfg.soundVolume << "\n";
 
     out << "\n[General]\n";
@@ -179,8 +178,6 @@ bool loadConfigFromIni(const std::string& path, Config& cfg) {
             cfg.frostIntensity = clampVal(parseFloat(val, cfg.frostIntensity), 0.0f, 1.0f);
         } else if (key == "enableFireplaceSound") {
             cfg.enableFireplaceSound = parseBool(val, cfg.enableFireplaceSound);
-        } else if (key == "enableSleighBells") {
-            cfg.enableSleighBells = parseBool(val, cfg.enableSleighBells);
         } else if (key == "soundVolume") {
             cfg.soundVolume = clampVal(parseInt(val, cfg.soundVolume), 0, 100);
         } else if (key == "deleteHotkey") {

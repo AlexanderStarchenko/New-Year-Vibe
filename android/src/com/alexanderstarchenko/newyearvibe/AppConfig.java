@@ -25,7 +25,6 @@ public final class AppConfig {
     public boolean autoBatterySaver = true;
 
     public boolean enableFireplaceSound = false;
-    public boolean enableSleighBells = false;
     public int soundVolume = 35;
 
     public AppConfig() {
@@ -51,7 +50,6 @@ public final class AppConfig {
         c.targetFps = targetFps;
         c.autoBatterySaver = autoBatterySaver;
         c.enableFireplaceSound = enableFireplaceSound;
-        c.enableSleighBells = enableSleighBells;
         c.soundVolume = soundVolume;
         return c;
     }
@@ -121,7 +119,6 @@ public final class AppConfig {
         appendInt(sb, "targetFps", targetFps, true);
         appendBool(sb, "autoBatterySaver", autoBatterySaver, true);
         appendBool(sb, "enableFireplaceSound", enableFireplaceSound, true);
-        appendBool(sb, "enableSleighBells", enableSleighBells, true);
         appendInt(sb, "soundVolume", soundVolume, false);
         sb.append("}\n");
         return sb.toString();
@@ -160,7 +157,6 @@ public final class AppConfig {
             else if ("targetFps".equals(key)) cfg.targetFps = parseInt(val, cfg.targetFps);
             else if ("autoBatterySaver".equals(key)) cfg.autoBatterySaver = parseBool(val, cfg.autoBatterySaver);
             else if ("enableFireplaceSound".equals(key)) cfg.enableFireplaceSound = parseBool(val, cfg.enableFireplaceSound);
-            else if ("enableSleighBells".equals(key)) cfg.enableSleighBells = parseBool(val, cfg.enableSleighBells);
             else if ("soundVolume".equals(key)) cfg.soundVolume = parseInt(val, cfg.soundVolume);
         }
         cfg.clamp();

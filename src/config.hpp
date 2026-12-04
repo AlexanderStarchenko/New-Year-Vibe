@@ -51,7 +51,6 @@ struct Config {
     float frostIntensity = 0.75f;
 
     bool enableFireplaceSound = false;
-    bool enableSleighBells = false;
     int soundVolume = 35;
 
     DeleteHotkeyMode deleteHotkey = DeleteHotkeyMode::CtrlShiftDelete;

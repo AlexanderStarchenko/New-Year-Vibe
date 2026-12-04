@@ -60,7 +60,6 @@ public final class NewYearWallpaperService extends WallpaperService {
         private float prevTouchX = 0.0f;
         private float prevTouchY = 0.0f;
         private long prevTouchTimeMs = 0L;
-        private boolean prevSantaActive = false;
 
         private SensorManager sensorManager;
         private Sensor tiltSensor;
@@ -464,15 +463,8 @@ public final class NewYearWallpaperService extends WallpaperService {
                     AppConfig snap = cfg;
                     boolean lowPower = powerSaveMode && snap.autoBatterySaver;
 
-                    sound.poll();
-
                     synchronized (lock) {
                         sim.step(dt, snap, lowPower, tiltX, tiltY, homeOffsetX);
-                        boolean santaActive = sim.isSantaActive();
-                        if (!prevSantaActive && santaActive && snap.enableSleighBells && visible) {
-                            sound.playSleighBells(snap.soundVolume);
-                        }
-                        prevSantaActive = santaActive;
                         renderer.render(sim, snap);
                     }
 
