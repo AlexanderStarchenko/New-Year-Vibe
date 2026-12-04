@@ -41,6 +41,7 @@ struct AppState {
     nyv::TraySettingsWin32 tray;
     nyv::SoundEngine soundEngine;
     HWND ctrlHwnd = nullptr;
+    UINT wmTaskbarCreated = 0;
     nyv::DeleteHotkeyMode registeredDeleteHotkey = nyv::DeleteHotkeyMode::CtrlShiftDelete;
     bool running = true;
     float timeSec = 0.0f;
@@ -105,7 +106,7 @@ void unregisterAllHotkeys(HWND hwnd) {
 }
 
 void triggerResetSnow(AppState& app) {
-    app.sim.resetSnow(true);
+    app.sim.resetSnow(true, &app.cfg);
     app.overlay.showToast(L"Снег сброшен", 1.5f);
 }
 
@@ -115,23 +116,23 @@ void triggerTogglePause(AppState& app) {
     app.tray.syncUiFromConfig();
     nyv::saveConfigToIni(app.configPath, app.cfg);
     if (app.cfg.paused) {
-        app.overlay.showToast(L"Пауза (Ctrl+Shift+P)", 1.5f);
-        // Render one frame so toast is visible before sleeping
-        app.overlay.render(app.sim, app.cfg, app.timeSec, 0.016f);
+        app.overlay.setInteractiveMode(false);
+        app.overlay.showToast(L"Пауза — эффекты скрыты (Ctrl+Shift+P)", 1.5f);
     } else {
+        app.overlay.setInteractiveMode(app.cfg.interactiveOverlayMode);
         app.overlay.showToast(L"Снегопад возобновлён", 1.5f);
     }
 }
 
 void triggerToggleInteractive(AppState& app) {
     app.cfg.interactiveOverlayMode = !app.cfg.interactiveOverlayMode;
-    app.overlay.setInteractiveMode(app.cfg.interactiveOverlayMode);
+    app.overlay.setInteractiveMode(app.cfg.interactiveOverlayMode && !app.cfg.paused);
     app.tray.syncUiFromConfig();
     nyv::saveConfigToIni(app.configPath, app.cfg);
     app.overlay.showToast(
         app.cfg.interactiveOverlayMode
-            ? L"Режим лепки мышкой: ВКЛ (Ctrl+Shift+B)"
-            : L"Режим лепки мышкой: ВЫКЛ",
+            ? L"Режим лепки: ВКЛ (Ctrl+Shift+B — выход)"
+            : L"Режим лепки: ВЫКЛ",
         1.8f);
 }
 
@@ -146,6 +147,10 @@ LRESULT CALLBACK ControllerWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lP
     }
 
     if (app) {
+        if (app->wmTaskbarCreated != 0 && msg == app->wmTaskbarCreated) {
+            app->tray.recreateTrayIcon();
+            return 0;
+        }
         if (msg == nyv::TraySettingsWin32::kTrayCallbackMsg) {
             app->tray.handleTrayMessage(wParam, lParam);
             return 0;
@@ -166,7 +171,7 @@ LRESULT CALLBACK ControllerWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lP
             }
             return 0;
         }
-        if (msg == WM_ENDSESSION || msg == WM_CLOSE) {
+        if (msg == WM_CLOSE || (msg == WM_ENDSESSION && wParam != FALSE)) {
             nyv::saveConfigToIni(app->configPath, app->cfg);
             app->running = false;
             PostQuitMessage(0);
@@ -203,6 +208,7 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR, int) {
     AppState app;
     app.configPath = getConfigFilePath();
     nyv::loadConfigFromIni(app.configPath, app.cfg);
+    app.wmTaskbarCreated = RegisterWindowMessageW(L"TaskbarCreated");
 
     // Register hidden controller window for tray, hotkeys, and shutdown events
     WNDCLASSEXW wc = {};
@@ -224,7 +230,7 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR, int) {
         return 1;
     }
 
-    app.overlay.setInteractiveMode(app.cfg.interactiveOverlayMode);
+    app.overlay.setInteractiveMode(app.cfg.interactiveOverlayMode && !app.cfg.paused);
     app.soundEngine.update(app.cfg.enableFireplaceSound, app.cfg.paused, app.cfg.soundVolume);
 
     nyv::TrayCallbacks callbacks;
@@ -233,7 +239,7 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR, int) {
             registerDeleteHotkey(app.ctrlHwnd, app.cfg.deleteHotkey);
             app.registeredDeleteHotkey = app.cfg.deleteHotkey;
         }
-        app.overlay.setInteractiveMode(app.cfg.interactiveOverlayMode);
+        app.overlay.setInteractiveMode(app.cfg.interactiveOverlayMode && !app.cfg.paused);
         app.soundEngine.update(app.cfg.enableFireplaceSound, app.cfg.paused, app.cfg.soundVolume);
     };
     callbacks.onResetSnow = [&]() {
@@ -262,14 +268,23 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR, int) {
     // Initial desktop snapshot & simulation setup
     nyv::DesktopSnapshot snap = app.collector.collect(app.overlay.hwnd(), app.tray.settingsHwnd(), 0.016f);
     app.sim.init(snap.screenWidth, snap.screenHeight, snap.floorY);
-    app.overlay.showToast(L"New Year Vibe запущен ❄", 2.0f);
+    app.sim.resetSnow(true, &app.cfg);
+    app.overlay.setPassthroughRegions(app.tray.settingsHwnd(), snap.floorY);
+
+    if (app.cfg.paused) {
+        app.overlay.showToast(L"New Year Vibe на паузе (Ctrl+Shift+P)", 2.0f);
+    } else {
+        app.overlay.showToast(L"New Year Vibe запущен ❄", 2.0f);
+    }
 
     LARGE_INTEGER freq = {};
     LARGE_INTEGER prevTime = {};
     QueryPerformanceFrequency(&freq);
     QueryPerformanceCounter(&prevTime);
+    LARGE_INTEGER nextFrameTime = prevTime;
 
     bool prevSantaActive = false;
+    bool overlayHiddenForPause = false;
     MSG msg = {};
     while (app.running) {
         while (PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE)) {
@@ -286,17 +301,55 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR, int) {
         }
         if (!app.running) break;
 
+        app.soundEngine.poll();
+
         if (app.cfg.paused) {
-            // Sleep cleanly with minimal CPU while paused
-            MsgWaitForMultipleObjects(0, nullptr, FALSE, 250, QS_ALLINPUT);
-            QueryPerformanceCounter(&prevTime);
+            if (app.overlay.hasActiveToast()) {
+                LARGE_INTEGER now = {};
+                QueryPerformanceCounter(&now);
+                LONGLONG toastTicks = std::max<LONGLONG>(1, freq.QuadPart / 60);
+                if (now.QuadPart < nextFrameTime.QuadPart) {
+                    DWORD waitMs = std::max<DWORD>(1u, static_cast<DWORD>(
+                        ((nextFrameTime.QuadPart - now.QuadPart) * 1000LL) / freq.QuadPart));
+                    MsgWaitForMultipleObjects(0, nullptr, FALSE, waitMs, QS_ALLINPUT);
+                    continue;
+                }
+                float dt = static_cast<float>(now.QuadPart - prevTime.QuadPart) / static_cast<float>(freq.QuadPart);
+                prevTime = now;
+                nextFrameTime.QuadPart = now.QuadPart + toastTicks;
+                dt = std::clamp(dt, 0.001f, 0.05f);
+
+                app.overlay.renderToastOnly(app.sim.screenWidth(), app.sim.screenHeight(), dt);
+                overlayHiddenForPause = false;
+            } else {
+                if (!overlayHiddenForPause) {
+                    app.overlay.clearAndHide();
+                    overlayHiddenForPause = true;
+                }
+                // Sleep cleanly with minimal CPU while paused
+                MsgWaitForMultipleObjects(0, nullptr, FALSE, 250, QS_ALLINPUT);
+                QueryPerformanceCounter(&prevTime);
+                nextFrameTime = prevTime;
+            }
             continue;
         }
 
+        overlayHiddenForPause = false;
+
         LARGE_INTEGER now = {};
         QueryPerformanceCounter(&now);
+        const int targetFps = std::clamp(app.cfg.targetFps, 15, 144);
+        const LONGLONG frameTicks = std::max<LONGLONG>(1, freq.QuadPart / targetFps);
+        if (now.QuadPart < nextFrameTime.QuadPart) {
+            DWORD waitMs = std::max<DWORD>(1u, static_cast<DWORD>(
+                ((nextFrameTime.QuadPart - now.QuadPart) * 1000LL) / freq.QuadPart));
+            MsgWaitForMultipleObjects(0, nullptr, FALSE, waitMs, QS_ALLINPUT);
+            continue;
+        }
+
         float dt = static_cast<float>(now.QuadPart - prevTime.QuadPart) / static_cast<float>(freq.QuadPart);
         prevTime = now;
+        nextFrameTime.QuadPart = now.QuadPart + frameTicks;
         dt = std::clamp(dt, 0.001f, 0.05f);
         app.timeSec += dt;
 
@@ -307,6 +360,23 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR, int) {
             app.sim.resize(snap.screenWidth, snap.screenHeight, snap.floorY);
         }
 
+        HWND settingsHwnd = app.tray.settingsHwnd();
+        app.overlay.setPassthroughRegions(settingsHwnd, snap.floorY);
+
+        // Gate mouse clicks so normal work clicks never erase/sculpt snow unless interactive mode is active
+        bool allowClicks = app.cfg.interactiveOverlayMode && snap.cursor.valid && snap.cursor.y < static_cast<float>(snap.floorY);
+        if (allowClicks && settingsHwnd && IsWindowVisible(settingsHwnd)) {
+            RECT sr{};
+            POINT cpt{static_cast<LONG>(snap.cursor.x), static_cast<LONG>(snap.cursor.y)};
+            if (GetWindowRect(settingsHwnd, &sr) && PtInRect(&sr, cpt)) {
+                allowClicks = false;
+            }
+        }
+        if (!allowClicks) {
+            snap.cursor.leftDown = false;
+            snap.cursor.rightDown = false;
+        }
+
         app.sim.step(dt, app.cfg, snap.windows, snap.cursor, snap.idleSeconds);
         bool santaActive = app.sim.santa().active;
         if (!prevSantaActive && santaActive && app.cfg.enableSleighBells && !app.cfg.paused) {
@@ -315,14 +385,6 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR, int) {
         prevSantaActive = santaActive;
 
         app.overlay.render(app.sim, app.cfg, app.timeSec, dt);
-
-        DWORD targetMs = (app.cfg.targetFps <= 30) ? 33u : 16u;
-        LARGE_INTEGER afterRender = {};
-        QueryPerformanceCounter(&afterRender);
-        DWORD elapsedMs = static_cast<DWORD>(
-            ((afterRender.QuadPart - now.QuadPart) * 1000LL) / freq.QuadPart);
-        DWORD sleepMs = (elapsedMs < targetMs) ? (targetMs - elapsedMs) : 1u;
-        MsgWaitForMultipleObjects(0, nullptr, FALSE, sleepMs, QS_ALLINPUT);
     }
 
     nyv::saveConfigToIni(app.configPath, app.cfg);

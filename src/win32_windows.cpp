@@ -67,8 +67,11 @@ BOOL CALLBACK enumWindowsProc(HWND hwnd, LPARAM lParam) {
         return TRUE;
     }
 
-    // Skip invisible layered windows (alpha == 0).
+    // Skip invisible or click-through transparent layered windows (e.g. HUD overlays).
     if ((exStyle & WS_EX_LAYERED) != 0) {
+        if ((exStyle & WS_EX_TRANSPARENT) != 0) {
+            return TRUE;
+        }
         BYTE alpha = 255;
         DWORD flags = 0;
         if (GetLayeredWindowAttributes(hwnd, nullptr, &alpha, &flags)) {
@@ -186,8 +189,8 @@ DesktopSnapshot Win32WindowCollector::collect(HWND selfOverlayHwnd, HWND selfSet
     lii.cbSize = sizeof(lii);
     if (GetLastInputInfo(&lii)) {
         const DWORD nowTick = GetTickCount();
-        const DWORD elapsedMs = nowTick - lii.dwTime;
-        snap.idleSeconds = static_cast<float>(elapsedMs) / 1000.0f;
+        const int32_t signedDiff = static_cast<int32_t>(nowTick - lii.dwTime);
+        snap.idleSeconds = (signedDiff > 0) ? (static_cast<float>(signedDiff) / 1000.0f) : 0.0f;
     }
 
     return snap;

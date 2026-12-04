@@ -234,6 +234,12 @@ void SoundEngine::stopBells() {
 
 void SoundEngine::update(bool fireplaceEnabled, bool paused, int volumePercent) {
     int clampedVol = std::clamp(volumePercent, 0, 100);
+    if (paused || clampedVol == 0) {
+        stopBells();
+    } else if (bellsOut_) {
+        waveOutSetVolume(bellsOut_, toWaveOutVolume(clampedVol));
+    }
+
     bool shouldPlay = fireplaceEnabled && !paused && clampedVol > 0;
 
     if (!shouldPlay) {
@@ -311,6 +317,12 @@ void SoundEngine::playSleighBells(int volumePercent) {
     if (waveOutWrite(bellsOut_, &bellsHdr_, sizeof(WAVEHDR)) != MMSYSERR_NOERROR) {
         stopBells();
         return;
+    }
+}
+
+void SoundEngine::poll() {
+    if (bellsOut_ && bellsPrepared_ && (bellsHdr_.dwFlags & WHDR_DONE) != 0) {
+        stopBells();
     }
 }
 

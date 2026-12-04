@@ -25,6 +25,9 @@ public:
     // Triggers a one-shot festive sleigh bells jingle at the given volume (0..100).
     void playSleighBells(int volumePercent);
 
+    // Polls one-shot playback handles and frees them when finished.
+    void poll();
+
     // Stops all audio and releases Win32 waveOut handles.
     void shutdown();
 

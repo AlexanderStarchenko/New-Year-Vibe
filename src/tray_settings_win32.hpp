@@ -36,6 +36,7 @@ public:
     void destroy();
 
     bool handleTrayMessage(WPARAM wParam, LPARAM lParam);
+    void recreateTrayIcon();
     void showSettingsWindow();
     void syncUiFromConfig();
     HWND settingsHwnd() const { return settingsHwnd_; }
@@ -66,7 +67,6 @@ private:
     bool updatingUi_ = false;
     int dpi_ = 96;
     HFONT uiFont_ = nullptr;
-    HBRUSH bgBrush_ = nullptr;
 
     // Trackbars
     HWND tbIntensity_ = nullptr;
@@ -95,7 +95,8 @@ private:
     HWND chkGarlands_ = nullptr;
     HWND chkWindowGarlands_ = nullptr;
     HWND chkSanta_ = nullptr;
-    HWND chkWindGustsSparkles_ = nullptr;
+    HWND chkWindGusts_ = nullptr;
+    HWND chkSparkles_ = nullptr;
     HWND chkFrostCorners_ = nullptr;
     HWND chkFireplaceSound_ = nullptr;
     HWND chkSleighBells_ = nullptr;

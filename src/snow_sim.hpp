@@ -24,6 +24,7 @@ struct Snowflake {
     int layer = 1;
     bool isCrystal = false;
     bool fromShake = false;
+    uint64_t ignoreWindowId = 0;
 };
 
 struct WindowSnowView {
@@ -62,7 +63,7 @@ public:
     void step(float dt, const Config& cfg, const std::vector<WindowRect>& windows,
               const CursorInput& cursor, float idleSeconds);
 
-    void resetSnow(bool spawnBurst = true);
+    void resetSnow(bool spawnBurst = true, const Config* cfg = nullptr);
     void clearBottomArea(float cx, float radius);
     void interactAt(float cx, float cy, float vx, float vy, float radius,
                     BrushToolMode mode, float strength);
@@ -100,7 +101,7 @@ private:
 
     float randRange(float lo, float hi);
     Snowflake makeFlake(bool atTop, const Config* cfg = nullptr);
-    void spawnShakeFlakes(float x, float y, float amount, float baseVx);
+    void spawnShakeFlakes(float x, float y, float amount, float baseVx, uint64_t sourceWindowId = 0);
     void spawnPuffFlakes(float cx, float cy, int count, float vxHint);
     void relaxPile(std::vector<float>& pile, float maxDiff, float maxCap, int passes);
     void syncSegmentToWindowMap(const SegmentSnow& seg);

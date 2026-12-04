@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cctype>
 #include <cstdlib>
+#include <filesystem>
 #include <fstream>
 #include <locale>
 #include <sstream>
@@ -58,7 +59,7 @@ T clampVal(T v, T lo, T hi) {
 } // namespace
 
 bool saveConfigToIni(const std::string& path, const Config& cfg) {
-    std::ofstream out(path, std::ios::out | std::ios::trunc);
+    std::ofstream out(std::filesystem::u8path(path), std::ios::out | std::ios::trunc);
     if (!out.is_open()) {
         return false;
     }
@@ -110,7 +111,7 @@ bool saveConfigToIni(const std::string& path, const Config& cfg) {
 }
 
 bool loadConfigFromIni(const std::string& path, Config& cfg) {
-    std::ifstream in(path);
+    std::ifstream in(std::filesystem::u8path(path));
     if (!in.is_open()) {
         return false;
     }

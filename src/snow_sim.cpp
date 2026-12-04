@@ -103,12 +103,13 @@ Snowflake SnowSim::makeFlake(bool atTop, const Config* cfg) {
     f.vx = 0.0f;
     f.phase = randRange(0.0f, 2.0f * kPi);
     f.swayFreq = randRange(0.9f, 2.2f);
-    f.sparkle = randRange(0.0f, 2.0f * kPi);
+    f.sparkle = randRange(0.0f, 1.0f);
     f.fromShake = false;
+    f.ignoreWindowId = 0;
     return f;
 }
 
-void SnowSim::spawnShakeFlakes(float x, float y, float amount, float baseVx) {
+void SnowSim::spawnShakeFlakes(float x, float y, float amount, float baseVx, uint64_t sourceWindowId) {
     int count = clampVal(static_cast<int>(std::ceil(amount * 0.45f)), 1, 4);
     for (int i = 0; i < count; ++i) {
         if (flakes_.size() >= 1400) {
@@ -124,10 +125,11 @@ void SnowSim::spawnShakeFlakes(float x, float y, float amount, float baseVx) {
         f.phase = randRange(0.0f, 2.0f * kPi);
         f.swayAmp = randRange(6.0f, 14.0f);
         f.swayFreq = randRange(1.5f, 3.0f);
-        f.sparkle = randRange(0.0f, 2.0f * kPi);
+        f.sparkle = randRange(0.0f, 1.0f);
         f.layer = 2;
         f.isCrystal = false;
         f.fromShake = true;
+        f.ignoreWindowId = sourceWindowId;
         flakes_.push_back(f);
     }
 }
@@ -147,10 +149,11 @@ void SnowSim::spawnPuffFlakes(float cx, float cy, int count, float vxHint) {
         f.phase = randRange(0.0f, 2.0f * kPi);
         f.swayAmp = randRange(10.0f, 20.0f);
         f.swayFreq = randRange(1.2f, 2.6f);
-        f.sparkle = randRange(0.0f, 2.0f * kPi);
+        f.sparkle = randRange(0.0f, 1.0f);
         f.layer = 2;
         f.isCrystal = false;
         f.fromShake = true;
+        f.ignoreWindowId = 0;
         flakes_.push_back(f);
     }
 }
@@ -211,7 +214,7 @@ void SnowSim::syncSegmentToWindowMap(const SegmentSnow& seg) {
     }
 }
 
-void SnowSim::resetSnow(bool spawnBurst) {
+void SnowSim::resetSnow(bool spawnBurst, const Config* cfg) {
     std::fill(bottomPile_.begin(), bottomPile_.end(), 0.0f);
     windowSnowMap_.clear();
     activeSegments_.clear();
@@ -227,7 +230,7 @@ void SnowSim::resetSnow(bool spawnBurst) {
         int burstCount = 50;
         flakes_.reserve(burstCount);
         for (int i = 0; i < burstCount; ++i) {
-            Snowflake f = makeFlake(false, nullptr);
+            Snowflake f = makeFlake(false, cfg);
             f.y = randRange(0.0f, static_cast<float>(screenHeight_) * 0.28f);
             flakes_.push_back(f);
         }
@@ -403,7 +406,7 @@ void SnowSim::step(float dt, const Config& cfg, const std::vector<WindowRect>& w
             for (size_t i = 0; i < wdata.heights.size(); ++i) {
                 if (wdata.heights[i] > 0.3f) {
                     float fx = static_cast<float>(wdata.left) + (static_cast<float>(i) + 0.5f) * binWidth_;
-                    spawnShakeFlakes(fx, static_cast<float>(d.oldTop), wdata.heights[i], 0.0f);
+                    spawnShakeFlakes(fx, static_cast<float>(d.oldTop), wdata.heights[i], 0.0f, 0);
                 }
             }
             windowSnowMap_.erase(it);
@@ -416,7 +419,7 @@ void SnowSim::step(float dt, const Config& cfg, const std::vector<WindowRect>& w
                     wdata.heights[i] -= dropAmt;
                     if (dropAmt > 0.25f) {
                         float fx = static_cast<float>(d.oldLeft) + (static_cast<float>(i) + 0.5f) * binWidth_;
-                        spawnShakeFlakes(fx, static_cast<float>(d.oldTop), dropAmt, static_cast<float>(d.dx) * 8.0f);
+                        spawnShakeFlakes(fx, static_cast<float>(d.oldTop), dropAmt, static_cast<float>(d.dx) * 8.0f, d.id);
                     }
                 }
             }
@@ -441,6 +444,14 @@ void SnowSim::step(float dt, const Config& cfg, const std::vector<WindowRect>& w
             windowSnowMap_.emplace(w.id, std::move(wdata));
         } else {
             WindowSnowData& wdata = it->second;
+            if (bins < static_cast<int>(wdata.heights.size())) {
+                for (int i = bins; i < static_cast<int>(wdata.heights.size()); ++i) {
+                    if (wdata.heights[i] > 0.3f) {
+                        float fx = static_cast<float>(wdata.left) + (static_cast<float>(i) + 0.5f) * binWidth_;
+                        spawnShakeFlakes(fx, static_cast<float>(wdata.y), wdata.heights[i], 0.0f, w.id);
+                    }
+                }
+            }
             if (static_cast<int>(wdata.heights.size()) != bins) {
                 wdata.heights.resize(bins, 0.0f);
             }
@@ -552,8 +563,6 @@ void SnowSim::step(float dt, const Config& cfg, const std::vector<WindowRect>& w
             f.y += f.vy * dt;
         }
 
-        f.sparkle += dt * 3.2f;
-
         // Horizontal wrap
         if (f.x < -12.0f) f.x += static_cast<float>(screenWidth_) + 24.0f;
         else if (f.x > static_cast<float>(screenWidth_) + 12.0f) f.x -= static_cast<float>(screenWidth_) + 24.0f;
@@ -563,6 +572,9 @@ void SnowSim::step(float dt, const Config& cfg, const std::vector<WindowRect>& w
         // Check window ledge landing (only when moving downward)
         if (f.vy > 0.0f && f.x >= 0.0f && f.x < static_cast<float>(screenWidth_)) {
             for (auto& seg : activeSegments_) {
+                if (f.ignoreWindowId != 0 && seg.windowId == f.ignoreWindowId) {
+                    continue;
+                }
                 if (f.x >= static_cast<float>(seg.left) && f.x < static_cast<float>(seg.right)) {
                     float ledgeY = static_cast<float>(seg.y);
                     if (prevY <= ledgeY + 2.0f && f.y >= ledgeY) {

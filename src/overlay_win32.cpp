@@ -174,25 +174,82 @@ void drawCornerFrost(Gdiplus::Graphics& g, float cornerW, float cornerH, uint32_
     uint32_t rng = seed;
     const float maxRadius = std::min(cornerW, cornerH);
 
-    // Soft radial frost haze in the corner
+    // Outer soft radial frost haze in the corner
     Gdiplus::GraphicsPath hazePath;
     hazePath.AddEllipse(-cornerW, -cornerH, cornerW * 2.0f, cornerH * 2.0f);
     Gdiplus::PathGradientBrush hazeBrush(&hazePath);
     hazeBrush.SetCenterPoint(Gdiplus::PointF(0.0f, 0.0f));
     hazeBrush.SetCenterColor(Gdiplus::Color(
-        clampByte(48.0f * intensity),
+        clampByte(115.0f * intensity),
         tc.frostPrimary.GetR(), tc.frostPrimary.GetG(), tc.frostPrimary.GetB()));
     Gdiplus::Color surround(0, tc.frostSecondary.GetR(), tc.frostSecondary.GetG(), tc.frostSecondary.GetB());
     INT surroundCount = 1;
     hazeBrush.SetSurroundColors(&surround, &surroundCount);
     g.FillRectangle(&hazeBrush, 0.0f, 0.0f, cornerW, cornerH);
 
+    // Tighter, denser icy rime core right at the corner apex
+    Gdiplus::GraphicsPath corePath;
+    corePath.AddEllipse(-cornerW * 0.58f, -cornerH * 0.58f, cornerW * 1.16f, cornerH * 1.16f);
+    Gdiplus::PathGradientBrush coreBrush(&corePath);
+    coreBrush.SetCenterPoint(Gdiplus::PointF(0.0f, 0.0f));
+    coreBrush.SetCenterColor(Gdiplus::Color(
+        clampByte(145.0f * intensity),
+        tc.frostGlint.GetR(), tc.frostGlint.GetG(), tc.frostGlint.GetB()));
+    Gdiplus::Color coreSurround(0, tc.frostPrimary.GetR(), tc.frostPrimary.GetG(), tc.frostPrimary.GetB());
+    INT coreSurroundCount = 1;
+    coreBrush.SetSurroundColors(&coreSurround, &coreSurroundCount);
+    g.FillRectangle(&coreBrush, 0.0f, 0.0f, cornerW * 0.65f, cornerH * 0.65f);
+
+    // Frosted glass edge rim gradients creeping along both corner edges
+    const float edgeSpanX = cornerW * 1.12f;
+    const float edgeSpanY = cornerH * 1.12f;
+    const float rimThick = 18.0f;
+    {
+        Gdiplus::LinearGradientBrush topRimBrush(
+            Gdiplus::PointF(0.0f, 0.0f),
+            Gdiplus::PointF(0.0f, rimThick),
+            Gdiplus::Color(clampByte(92.0f * intensity),
+                           tc.frostGlint.GetR(), tc.frostGlint.GetG(), tc.frostGlint.GetB()),
+            Gdiplus::Color(0, tc.frostPrimary.GetR(), tc.frostPrimary.GetG(), tc.frostPrimary.GetB()));
+        const int segs = 12;
+        const float segW = edgeSpanX / static_cast<float>(segs);
+        for (int i = 0; i < segs; ++i) {
+            float t = static_cast<float>(i) / static_cast<float>(segs);
+            float fade = std::pow(1.0f - t, 1.35f);
+            Gdiplus::LinearGradientBrush segBrush(
+                Gdiplus::PointF(0.0f, 0.0f),
+                Gdiplus::PointF(0.0f, rimThick * (0.4f + 0.6f * fade)),
+                Gdiplus::Color(clampByte(95.0f * fade * intensity),
+                               tc.frostGlint.GetR(), tc.frostGlint.GetG(), tc.frostGlint.GetB()),
+                Gdiplus::Color(0, tc.frostPrimary.GetR(), tc.frostPrimary.GetG(), tc.frostPrimary.GetB()));
+            g.FillRectangle(&segBrush, static_cast<float>(i) * segW, 0.0f,
+                            segW + 1.0f, rimThick * (0.4f + 0.6f * fade));
+        }
+        (void)topRimBrush;
+    }
+    {
+        const int segs = 12;
+        const float segH = edgeSpanY / static_cast<float>(segs);
+        for (int i = 0; i < segs; ++i) {
+            float t = static_cast<float>(i) / static_cast<float>(segs);
+            float fade = std::pow(1.0f - t, 1.35f);
+            Gdiplus::LinearGradientBrush segBrush(
+                Gdiplus::PointF(0.0f, 0.0f),
+                Gdiplus::PointF(rimThick * (0.4f + 0.6f * fade), 0.0f),
+                Gdiplus::Color(clampByte(95.0f * fade * intensity),
+                               tc.frostGlint.GetR(), tc.frostGlint.GetG(), tc.frostGlint.GetB()),
+                Gdiplus::Color(0, tc.frostPrimary.GetR(), tc.frostPrimary.GetG(), tc.frostPrimary.GetB()));
+            g.FillRectangle(&segBrush, 0.0f, static_cast<float>(i) * segH,
+                            rimThick * (0.4f + 0.6f * fade), segH + 1.0f);
+        }
+    }
+
     // Procedural frost fern fronds radiating from the corner
-    const int frondCount = 9;
+    const int frondCount = 15;
     for (int f = 0; f < frondCount; ++f) {
         const float baseFrac = (static_cast<float>(f) + 0.35f) / static_cast<float>(frondCount);
-        const float angle = (0.06f + baseFrac * 0.88f) * (kPi * 0.5f) + (rand01(rng) - 0.5f) * 0.07f;
-        const float edgeOffset = rand01(rng) * 10.0f;
+        const float angle = (0.04f + baseFrac * 0.92f) * (kPi * 0.5f) + (rand01(rng) - 0.5f) * 0.07f;
+        const float edgeOffset = rand01(rng) * 14.0f;
         const float ox = (f % 2 == 0) ? edgeOffset : 0.0f;
         const float oy = (f % 2 == 1) ? edgeOffset : 0.0f;
 
@@ -201,7 +258,7 @@ void drawCornerFrost(Gdiplus::Graphics& g, float cornerW, float cornerH, uint32_
         const float dirLimit = std::min(
             (dirX > 0.05f) ? (cornerW / dirX) : cornerW,
             (dirY > 0.05f) ? (cornerH / dirY) : cornerH);
-        const float frondLen = std::min(dirLimit * 0.92f, maxRadius * (0.58f + rand01(rng) * 0.42f));
+        const float frondLen = std::min(dirLimit * 0.94f, maxRadius * (0.62f + rand01(rng) * 0.42f));
 
         const int steps = 8;
         float prevX = ox;
@@ -215,43 +272,43 @@ void drawCornerFrost(Gdiplus::Graphics& g, float cornerW, float cornerH, uint32_
             const float nx = ox + std::cos(curAngle) * (frondLen * t);
             const float ny = oy + std::sin(curAngle) * (frondLen * t);
 
-            const float falloff = std::pow(std::max(0.0f, 1.0f - t * 0.92f), 1.35f);
+            const float falloff = std::pow(std::max(0.0f, 1.0f - t * 0.90f), 1.25f);
             const Gdiplus::Color& spineCol = (f % 3 == 0) ? tc.frostSecondary : tc.frostPrimary;
-            const BYTE spineAlpha = clampByte((138.0f * falloff + 12.0f) * intensity);
+            const BYTE spineAlpha = clampByte((205.0f * falloff + 24.0f) * intensity);
 
             Gdiplus::Pen spinePen(
                 Gdiplus::Color(spineAlpha, spineCol.GetR(), spineCol.GetG(), spineCol.GetB()),
-                std::max(0.7f, 1.8f * (1.0f - 0.55f * t)));
+                std::max(0.85f, 2.5f * (1.0f - 0.50f * t)));
             spinePen.SetStartCap(Gdiplus::LineCapRound);
             spinePen.SetEndCap(Gdiplus::LineCapRound);
             g.DrawLine(&spinePen, prevX, prevY, nx, ny);
 
             // Feathery side pinnae
             if (s >= 1 && s < steps) {
-                const float pinnaBaseLen = frondLen * 0.24f * (1.0f - t * 0.72f) * (0.75f + 0.45f * rand01(rng));
+                const float pinnaBaseLen = frondLen * 0.28f * (1.0f - t * 0.68f) * (0.75f + 0.45f * rand01(rng));
                 for (int side = -1; side <= 1; side += 2) {
-                    const float pAngle = curAngle + static_cast<float>(side) * (0.74f + (rand01(rng) - 0.5f) * 0.14f);
+                    const float pAngle = curAngle + static_cast<float>(side) * (0.72f + (rand01(rng) - 0.5f) * 0.14f);
                     const float px = nx + std::cos(pAngle) * pinnaBaseLen;
                     const float py = ny + std::sin(pAngle) * pinnaBaseLen;
-                    const BYTE pAlpha = clampByte(static_cast<float>(spineAlpha) * 0.85f);
+                    const BYTE pAlpha = clampByte(static_cast<float>(spineAlpha) * 0.92f);
 
                     Gdiplus::Pen pinnaPen(
                         Gdiplus::Color(pAlpha, tc.frostGlint.GetR(), tc.frostGlint.GetG(), tc.frostGlint.GetB()),
-                        std::max(0.6f, 1.15f * (1.0f - 0.5f * t)));
+                        std::max(0.75f, 1.4f * (1.0f - 0.45f * t)));
                     pinnaPen.SetStartCap(Gdiplus::LineCapRound);
                     pinnaPen.SetEndCap(Gdiplus::LineCapRound);
                     g.DrawLine(&pinnaPen, nx, ny, px, py);
 
                     // Secondary micro-twigs on inner pinnae
-                    if (pinnaBaseLen > 12.0f && s <= 5) {
+                    if (pinnaBaseLen > 8.0f && s <= 6) {
                         const float mx = (nx + px) * 0.55f;
                         const float my = (ny + py) * 0.55f;
-                        const float subLen = pinnaBaseLen * 0.38f;
+                        const float subLen = pinnaBaseLen * 0.42f;
                         const float sAngle = pAngle + static_cast<float>(side) * 0.55f;
                         Gdiplus::Pen subPen(
-                            Gdiplus::Color(clampByte(static_cast<float>(pAlpha) * 0.7f),
+                            Gdiplus::Color(clampByte(static_cast<float>(pAlpha) * 0.78f),
                                            tc.frostPrimary.GetR(), tc.frostPrimary.GetG(), tc.frostPrimary.GetB()),
-                            0.65f);
+                            0.8f);
                         g.DrawLine(&subPen, mx, my, mx + std::cos(sAngle) * subLen, my + std::sin(sAngle) * subLen);
                     }
                 }
@@ -263,26 +320,26 @@ void drawCornerFrost(Gdiplus::Graphics& g, float cornerW, float cornerH, uint32_
 
         // Delicate crystal star near frond tip
         drawFrostCrystalStar(
-            g, prevX, prevY, 3.2f + rand01(rng) * 2.8f, rand01(rng) * kPi,
-            clampByte(82.0f * intensity), tc.frostGlint);
+            g, prevX, prevY, 4.2f + rand01(rng) * 3.8f, rand01(rng) * kPi,
+            clampByte(145.0f * intensity), tc.frostGlint);
     }
 
     // Scattered micro ice crystals and frost dust inside corner region
-    for (int i = 0; i < 14; ++i) {
-        const float u = 0.12f + rand01(rng) * 0.72f;
-        const float v = 0.12f + rand01(rng) * 0.72f;
+    for (int i = 0; i < 32; ++i) {
+        const float u = 0.08f + rand01(rng) * 0.78f;
+        const float v = 0.08f + rand01(rng) * 0.78f;
         const float dist = std::sqrt(u * u + v * v);
-        if (dist > 0.92f) continue;
+        if (dist > 0.95f) continue;
 
-        const float falloff = std::pow(std::max(0.0f, 1.0f - dist), 1.4f);
+        const float falloff = std::pow(std::max(0.0f, 1.0f - dist), 1.3f);
         const float cx = u * cornerW;
         const float cy = v * cornerH;
-        const BYTE alpha = clampByte(110.0f * falloff * intensity);
+        const BYTE alpha = clampByte(175.0f * falloff * intensity);
 
-        if (i % 3 == 0) {
-            drawFrostCrystalStar(g, cx, cy, 2.6f + rand01(rng) * 3.4f, rand01(rng) * kPi, alpha, tc.frostGlint);
+        if (i % 2 == 0) {
+            drawFrostCrystalStar(g, cx, cy, 3.4f + rand01(rng) * 4.8f, rand01(rng) * kPi, alpha, tc.frostGlint);
         } else {
-            const float r = 0.9f + rand01(rng) * 1.4f;
+            const float r = 1.1f + rand01(rng) * 1.8f;
             Gdiplus::SolidBrush dotBrush(Gdiplus::Color(
                 alpha, tc.frostPrimary.GetR(), tc.frostPrimary.GetG(), tc.frostPrimary.GetB()));
             g.FillEllipse(&dotBrush, cx - r, cy - r, r * 2.0f, r * 2.0f);
@@ -706,8 +763,11 @@ void drawToast(Gdiplus::Graphics& g, int width, const std::wstring& msg, float t
     }
     alpha = std::max(0.0f, std::min(1.0f, alpha));
 
-    Gdiplus::FontFamily fontFamily(L"Segoe UI");
-    Gdiplus::Font font(&fontFamily, 14.0f, Gdiplus::FontStyleRegular, Gdiplus::UnitPixel);
+    Gdiplus::FontFamily segoeFamily(L"Segoe UI");
+    const Gdiplus::FontFamily* activeFamily = segoeFamily.IsAvailable()
+        ? &segoeFamily
+        : Gdiplus::FontFamily::GenericSansSerif();
+    Gdiplus::Font font(activeFamily, 14.0f, Gdiplus::FontStyleRegular, Gdiplus::UnitPixel);
     Gdiplus::StringFormat fmt;
     fmt.SetAlignment(Gdiplus::StringAlignmentCenter);
     fmt.SetLineAlignment(Gdiplus::StringAlignmentCenter);
@@ -756,11 +816,25 @@ LRESULT CALLBACK OverlayWin32::wndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARA
     switch (msg) {
         case WM_ERASEBKGND:
             return 1;
-        case WM_NCHITTEST:
-            if (self && self->interactive_) {
-                return HTCLIENT;
+        case WM_NCHITTEST: {
+            if (!self || !self->interactive_) {
+                return HTTRANSPARENT;
             }
-            return HTTRANSPARENT;
+            POINT pt{
+                static_cast<SHORT>(LOWORD(lParam)),
+                static_cast<SHORT>(HIWORD(lParam))
+            };
+            if (self->floorY_ > 0 && pt.y >= self->floorY_) {
+                return HTTRANSPARENT;
+            }
+            if (self->settingsHwnd_ && IsWindowVisible(self->settingsHwnd_)) {
+                RECT sr{};
+                if (GetWindowRect(self->settingsHwnd_, &sr) && PtInRect(&sr, pt)) {
+                    return HTTRANSPARENT;
+                }
+            }
+            return HTCLIENT;
+        }
         case WM_SETCURSOR:
             if (self && self->interactive_) {
                 SetCursor(LoadCursorW(nullptr, IDC_CROSS));
@@ -837,6 +911,11 @@ void OverlayWin32::setInteractiveMode(bool interactive) {
     SetWindowLongPtrW(hwnd_, GWL_EXSTYLE, ex);
     SetWindowPos(hwnd_, HWND_TOPMOST, 0, 0, 0, 0,
                  SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+}
+
+void OverlayWin32::setPassthroughRegions(HWND settingsHwnd, int floorY) {
+    settingsHwnd_ = settingsHwnd;
+    floorY_ = floorY;
 }
 
 void OverlayWin32::showToast(const std::wstring& message, float durationSec) {
@@ -919,8 +998,9 @@ void OverlayWin32::ensureFrostCache(int width, int height, ThemePalette theme, f
         fg.Clear(Gdiplus::Color(0, 0, 0, 0));
 
         const ThemeColors tc = getThemeColors(theme);
-        const float cornerW = std::max(85.0f, std::min(250.0f, static_cast<float>(width) * 0.13f));
-        const float cornerH = std::max(85.0f, std::min(220.0f, static_cast<float>(height) * 0.14f));
+        const float sizeScale = 0.72f + 0.58f * clampedIntensity;
+        const float cornerW = std::max(120.0f, std::min(420.0f, static_cast<float>(width) * 0.20f * sizeScale));
+        const float cornerH = std::max(115.0f, std::min(360.0f, static_cast<float>(height) * 0.22f * sizeScale));
 
         const struct {
             float tx;
@@ -979,6 +1059,9 @@ void OverlayWin32::render(const SnowSim& sim, const Config& cfg, float timeSec, 
         if (!ensureBackBuffer(targetW, targetH)) return;
         SetWindowPos(hwnd_, HWND_TOPMOST, 0, 0, targetW, targetH, SWP_NOACTIVATE);
     }
+    if (!IsWindowVisible(hwnd_)) {
+        ShowWindow(hwnd_, SW_SHOWNA);
+    }
 
     if (toastTimer_ > 0.0f) {
         toastTimer_ = std::max(0.0f, toastTimer_ - std::max(0.0f, dt));
@@ -990,6 +1073,8 @@ void OverlayWin32::render(const SnowSim& sim, const Config& cfg, float timeSec, 
 
     if (cfg.enableFrostCorners && cfg.frostIntensity > 0.01f) {
         ensureFrostCache(width_, height_, cfg.theme, cfg.frostIntensity);
+    } else if (frostCache_) {
+        releaseFrostCache();
     }
 
     {
@@ -1019,6 +1104,8 @@ void OverlayWin32::render(const SnowSim& sim, const Config& cfg, float timeSec, 
         drawToast(g, width_, toastMessage_, toastTimer_, toastDuration_);
     }
 
+    GdiFlush();
+
     HDC screenDc = GetDC(nullptr);
     if (!screenDc) return;
 
@@ -1033,6 +1120,76 @@ void OverlayWin32::render(const SnowSim& sim, const Config& cfg, float timeSec, 
 
     UpdateLayeredWindow(hwnd_, screenDc, &ptDst, &sz, memDc_, &ptSrc, 0, &blend, ULW_ALPHA);
     ReleaseDC(nullptr, screenDc);
+}
+
+void OverlayWin32::renderToastOnly(int width, int height, float dt) {
+    if (!hwnd_) return;
+
+    const int targetW = std::max(1, width);
+    const int targetH = std::max(1, height);
+    if (targetW != width_ || targetH != height_) {
+        if (!ensureBackBuffer(targetW, targetH)) return;
+        SetWindowPos(hwnd_, HWND_TOPMOST, 0, 0, targetW, targetH, SWP_NOACTIVATE);
+    }
+    if (!IsWindowVisible(hwnd_)) {
+        ShowWindow(hwnd_, SW_SHOWNA);
+    }
+
+    if (toastTimer_ > 0.0f) {
+        toastTimer_ = std::max(0.0f, toastTimer_ - std::max(0.0f, dt));
+    }
+
+    std::memset(dibBits_, 0, static_cast<size_t>(width_) * static_cast<size_t>(height_) * 4);
+
+    {
+        Gdiplus::Bitmap frameBmp(width_, height_, width_ * 4, PixelFormat32bppPARGB,
+                                 static_cast<BYTE*>(dibBits_));
+        Gdiplus::Graphics g(&frameBmp);
+        g.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
+        g.SetTextRenderingHint(Gdiplus::TextRenderingHintAntiAliasGridFit);
+        drawToast(g, width_, toastMessage_, toastTimer_, toastDuration_);
+    }
+
+    GdiFlush();
+
+    HDC screenDc = GetDC(nullptr);
+    if (!screenDc) return;
+
+    POINT ptDst{0, 0};
+    POINT ptSrc{0, 0};
+    SIZE sz{width_, height_};
+    BLENDFUNCTION blend{};
+    blend.BlendOp = AC_SRC_OVER;
+    blend.BlendFlags = 0;
+    blend.SourceConstantAlpha = 255;
+    blend.AlphaFormat = AC_SRC_ALPHA;
+
+    UpdateLayeredWindow(hwnd_, screenDc, &ptDst, &sz, memDc_, &ptSrc, 0, &blend, ULW_ALPHA);
+    ReleaseDC(nullptr, screenDc);
+}
+
+void OverlayWin32::clearAndHide() {
+    if (!hwnd_) return;
+    if (dibBits_ && memDc_ && width_ > 0 && height_ > 0) {
+        std::memset(dibBits_, 0, static_cast<size_t>(width_) * static_cast<size_t>(height_) * 4);
+        GdiFlush();
+        HDC screenDc = GetDC(nullptr);
+        if (screenDc) {
+            POINT ptDst{0, 0};
+            POINT ptSrc{0, 0};
+            SIZE sz{width_, height_};
+            BLENDFUNCTION blend{};
+            blend.BlendOp = AC_SRC_OVER;
+            blend.BlendFlags = 0;
+            blend.SourceConstantAlpha = 255;
+            blend.AlphaFormat = AC_SRC_ALPHA;
+            UpdateLayeredWindow(hwnd_, screenDc, &ptDst, &sz, memDc_, &ptSrc, 0, &blend, ULW_ALPHA);
+            ReleaseDC(nullptr, screenDc);
+        }
+    }
+    if (IsWindowVisible(hwnd_)) {
+        ShowWindow(hwnd_, SW_HIDE);
+    }
 }
 
 } // namespace nyv

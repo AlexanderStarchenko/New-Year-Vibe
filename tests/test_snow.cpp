@@ -21,7 +21,7 @@ void testConfigIniRoundTripAndPresets() {
     nyv::Config defaults;
     assert(defaults.theme == nyv::ThemePalette::ClassicWinter);
     assert(defaults.enableFrostCorners == true);
-    assert(approxEqual(defaults.frostIntensity, 0.55f));
+    assert(approxEqual(defaults.frostIntensity, 0.75f));
     assert(defaults.enableFireplaceSound == false);
     assert(defaults.enableSleighBells == false);
     assert(defaults.soundVolume == 35);
@@ -91,6 +91,15 @@ void testConfigIniRoundTripAndPresets() {
     assert(loaded.deleteHotkey == cfg.deleteHotkey);
     assert(loaded.paused == cfg.paused);
     assert(loaded.targetFps == cfg.targetFps);
+
+    // Cyrillic UTF-8 path round-trip
+    const std::string utf8Path = "build/\xD1\x82\xD0\xB5\xD1\x81\xD1\x82_\xD0\xBA\xD0\xBE\xD0\xBD\xD1\x84\xD0\xB8\xD0\xB3.ini";
+    assert(nyv::saveConfigToIni(utf8Path, cfg));
+    nyv::Config loadedUtf8;
+    assert(nyv::loadConfigFromIni(utf8Path, loadedUtf8));
+    assert(loadedUtf8.theme == cfg.theme);
+    assert(loadedUtf8.soundVolume == cfg.soundVolume);
+    std::remove(utf8Path.c_str());
 
     // Non-existent INI returns false
     nyv::Config missing;
@@ -408,6 +417,79 @@ void testIdleAntiOverflowAndHeightCap() {
     assert(volumeAfterIdle <= volumeBeforeIdle + 1.0f);
 }
 
+void testSparkleDistributionAndBounds() {
+    nyv::SnowSim sim;
+    sim.init(1280, 720, 680);
+
+    nyv::Config cfg;
+    cfg.intensity = 1.0f;
+    cfg.idleProtection = false;
+
+    std::vector<nyv::WindowRect> noWindows;
+    nyv::CursorInput noCursor;
+    for (int i = 0; i < 120; ++i) {
+        sim.step(1.0f / 30.0f, cfg, noWindows, noCursor, 0.0f);
+    }
+
+    int nonSparkling = 0;
+    int sparkling = 0;
+    for (const auto& f : sim.flakes()) {
+        assert(f.sparkle >= 0.0f && f.sparkle <= 1.0f);
+        if (f.sparkle > 0.72f) ++sparkling;
+        else ++nonSparkling;
+    }
+    assert(sparkling > 0);
+    assert(nonSparkling > 0);
+}
+
+void testShakenSnowDoesNotReStickWhenDraggingDown() {
+    nyv::SnowSim sim;
+    sim.init(800, 600, 560);
+
+    nyv::Config cfg;
+    cfg.intensity = 1.0f;
+    cfg.accumulationRate = 2.5f;
+    cfg.windStrength = 0.0f;
+    cfg.enableWindGusts = false;
+    cfg.enableSantaSleigh = false;
+    cfg.idleProtection = false;
+
+    std::vector<nyv::WindowRect> windows = {
+        {99, 120, 180, 680, 420, true, 0},
+    };
+    nyv::CursorInput noCursor;
+
+    for (int i = 0; i < 320; ++i) {
+        sim.step(1.0f / 30.0f, cfg, windows, noCursor, 0.0f);
+    }
+
+    // Drag window down by dy = +12 -> shaken flakes spawn at oldTop + 3..8 (above newTop=192)
+    windows[0].top += 12;
+    windows[0].bottom += 12;
+    sim.step(1.0f / 30.0f, cfg, windows, noCursor, 0.0f);
+
+    int taggedShaken = 0;
+    for (const auto& f : sim.flakes()) {
+        if (f.fromShake && f.ignoreWindowId == 99) {
+            ++taggedShaken;
+        }
+    }
+    assert(taggedShaken > 0);
+
+    // Step forward ~0.4s: tagged shaken flakes must fall straight past newTop=192 without sticking to window 99
+    for (int i = 0; i < 12; ++i) {
+        sim.step(1.0f / 30.0f, cfg, windows, noCursor, 0.0f);
+    }
+
+    int passedBelowTop = 0;
+    for (const auto& f : sim.flakes()) {
+        if (f.fromShake && f.ignoreWindowId == 99 && f.y > static_cast<float>(windows[0].top) + 4.0f) {
+            ++passedBelowTop;
+        }
+    }
+    assert(passedBelowTop > 0);
+}
+
 } // namespace
 
 int main() {
@@ -418,6 +500,8 @@ int main() {
     testWindowMoveAndCloseShakeOffSnow();
     testCursorSweepAndClearAndReset();
     testIdleAntiOverflowAndHeightCap();
+    testSparkleDistributionAndBounds();
+    testShakenSnowDoesNotReStickWhenDraggingDown();
 
     std::cout << "All NewYearVibe core_sim tests passed!" << std::endl;
     return 0;

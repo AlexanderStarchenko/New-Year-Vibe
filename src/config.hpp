@@ -48,7 +48,7 @@ struct Config {
 
     ThemePalette theme = ThemePalette::ClassicWinter;
     bool enableFrostCorners = true;
-    float frostIntensity = 0.55f;
+    float frostIntensity = 0.75f;
 
     bool enableFireplaceSound = false;
     bool enableSleighBells = false;
