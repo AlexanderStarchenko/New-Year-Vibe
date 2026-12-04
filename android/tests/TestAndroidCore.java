@@ -2,6 +2,7 @@ import com.alexanderstarchenko.newyearvibe.AppConfig;
 import com.alexanderstarchenko.newyearvibe.SnowSim3D;
 import com.alexanderstarchenko.newyearvibe.UpdateLogic;
 
+import java.lang.reflect.Field;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Paths;
@@ -24,6 +25,12 @@ public final class TestAndroidCore {
         check(def.enable3dTilt, "default enable3dTilt == true");
         check(def.theme == 0, "default theme == 0");
 
+        // Verify doubleTapBottomResets is completely removed from AppConfig
+        for (Field f : AppConfig.class.getDeclaredFields()) {
+            check(!"doubleTapBottomResets".equals(f.getName()),
+                    "doubleTapBottomResets field must be removed from AppConfig");
+        }
+
         AppConfig mod = new AppConfig();
         mod.intensity = 0.92f;
         mod.windStrength = -0.45f;
@@ -32,7 +39,6 @@ public final class TestAndroidCore {
         mod.enable3dTilt = false;
         mod.depth3dStrength = 1.30f;
         mod.touchInteraction = false;
-        mod.doubleTapBottomResets = false;
         mod.theme = 2;
         mod.enableFrostCorners = false;
         mod.frostIntensity = 0.88f;
@@ -48,6 +54,7 @@ public final class TestAndroidCore {
         mod.soundVolume = 77;
 
         String json = mod.toJsonString();
+        check(!json.contains("doubleTapBottomResets"), "toJsonString must not emit doubleTapBottomResets");
         AppConfig parsed = AppConfig.fromJsonString(json);
         check(approx(parsed.intensity, mod.intensity, 1e-3f), "intensity round-trip");
         check(approx(parsed.windStrength, mod.windStrength, 1e-3f), "windStrength round-trip");
@@ -56,7 +63,6 @@ public final class TestAndroidCore {
         check(parsed.enable3dTilt == mod.enable3dTilt, "enable3dTilt round-trip");
         check(approx(parsed.depth3dStrength, mod.depth3dStrength, 1e-3f), "depth3dStrength round-trip");
         check(parsed.touchInteraction == mod.touchInteraction, "touchInteraction round-trip");
-        check(parsed.doubleTapBottomResets == mod.doubleTapBottomResets, "doubleTapBottomResets round-trip");
         check(parsed.theme == mod.theme, "theme round-trip");
         check(parsed.enableFrostCorners == mod.enableFrostCorners, "enableFrostCorners round-trip");
         check(approx(parsed.frostIntensity, mod.frostIntensity, 1e-3f), "frostIntensity round-trip");
@@ -70,6 +76,10 @@ public final class TestAndroidCore {
         check(parsed.enableFireplaceSound == mod.enableFireplaceSound, "enableFireplaceSound round-trip");
         check(parsed.enableSleighBells == mod.enableSleighBells, "enableSleighBells round-trip");
         check(parsed.soundVolume == mod.soundVolume, "soundVolume round-trip");
+
+        // Backwards compatibility: unknown legacy keys in JSON are safely ignored
+        AppConfig legacy = AppConfig.fromJsonString("{\"doubleTapBottomResets\": true, \"intensity\": 0.50}");
+        check(approx(legacy.intensity, 0.50f, 1e-3f), "legacy JSON with removed key still parses");
 
         float prev = -1.0f;
         for (int p = 0; p <= 3; p++) {
@@ -87,6 +97,9 @@ public final class TestAndroidCore {
         cfg.maxBottomPileFrac = 0.22f;
         cfg.enableSantaSleigh = false;
         cfg.enableWindGusts = false;
+
+        // Raised baseline clears Android nav bar
+        check(SnowSim3D.PILE_BASE_FRAC >= 0.08f, "PILE_BASE_FRAC raised above nav bar");
 
         // Verify 3D depth bounds and sparkle range [0..1]
         int sparkling = 0;
@@ -123,6 +136,14 @@ public final class TestAndroidCore {
             check(sim.getPileHeight(b) <= 0.2201f, "bottom drift strictly capped at <= 22% screen height");
         }
 
+        // Immediate clamping when maxBottomPileFrac decreases
+        cfg.maxBottomPileFrac = 0.07f;
+        sim.step(1.0f / 30.0f, cfg, false, 0.0f, 0.0f, 0.5f);
+        for (int b = 0; b < SnowSim3D.PILE_BINS; b++) {
+            check(sim.getPileHeight(b) <= 0.0701f, "pile immediately clamped when maxBottomPileFrac decreases");
+        }
+        cfg.maxBottomPileFrac = 0.22f;
+
         // Idle timeout (>45s) stops snow accumulation
         for (int i = 0; i < 1000 && !sim.isIdleThrottled(); i++) {
             sim.step(1.0f / 20.0f, cfg, false, 0.0f, 0.0f, 0.5f);
@@ -135,20 +156,40 @@ public final class TestAndroidCore {
         float volAfterIdle = sim.getTotalPileVolume();
         check(volAfterIdle <= volAtIdleStart + 0.01f, "snow does not over-accumulate during idle");
 
-        // Touch sweep & clear interaction
+        // Touch sweep & clear interaction in the raised drift zone (above nav bar)
         sim.notifyActivity();
-        for (int i = 0; i < 100; i++) {
+        for (int i = 0; i < 120; i++) {
             sim.step(1.0f / 20.0f, cfg, false, 0.0f, 0.0f, 0.5f);
         }
+        float raisedTouchY = 1.0f - SnowSim3D.PILE_BASE_FRAC - 0.05f;
         float centerBefore = sim.getPileHeight(SnowSim3D.PILE_BINS / 2);
-        sim.onTouch(0.5f, 0.96f, 0.8f, 0.0f, true, cfg);
+        sim.onTouch(0.5f, raisedTouchY, 0.8f, 0.0f, true, cfg);
         float centerAfterClear = sim.getPileHeight(SnowSim3D.PILE_BINS / 2);
-        check(centerAfterClear < centerBefore, "touch clear reduces snow height");
+        check(centerAfterClear < centerBefore, "touch clear in raised drift zone reduces snow height");
 
-        // Vertex packing produces valid buffer entries
-        float[] verts = new float[SnowSim3D.MAX_FLAKES * SnowSim3D.FLOATS_PER_FLAKE];
-        int packed = sim.fillVertexBuffer(verts);
-        check(packed == sim.getActiveFlakeCount() && packed > 40, "vertex packing count matches active flakes");
+        sim.onTouch(0.25f, raisedTouchY, 1.2f, 0.0f, false, cfg);
+        for (int b = 0; b < SnowSim3D.PILE_BINS; b++) {
+            float h = sim.getPileHeight(b);
+            check(!Float.isNaN(h) && h >= 0.0f && h <= cfg.maxBottomPileFrac + 1e-4f,
+                    "pile remains valid after touch sweep");
+        }
+
+        // Dynamic flakeSize scaling in fillVertexBuffer(outData, cfg)
+        float[] vertsSmall = new float[SnowSim3D.MAX_FLAKES * SnowSim3D.FLOATS_PER_FLAKE];
+        float[] vertsLarge = new float[SnowSim3D.MAX_FLAKES * SnowSim3D.FLOATS_PER_FLAKE];
+        cfg.flakeSize = 0.6f;
+        int packedSmall = sim.fillVertexBuffer(vertsSmall, cfg);
+        cfg.flakeSize = 1.8f;
+        int packedLarge = sim.fillVertexBuffer(vertsLarge, cfg);
+        check(packedSmall == sim.getActiveFlakeCount() && packedSmall > 40, "vertex packing count matches active flakes");
+        check(packedLarge == packedSmall, "vertex count invariant under flakeSize change");
+        for (int i = 0; i < packedSmall; i++) {
+            float rSmall = vertsSmall[i * SnowSim3D.FLOATS_PER_FLAKE + 3];
+            float rLarge = vertsLarge[i * SnowSim3D.FLOATS_PER_FLAKE + 3];
+            check(rSmall > 0.0f && approx(rLarge / rSmall, 3.0f, 1e-3f),
+                    "flakeSize dynamically scales packed vertex radius");
+        }
+        cfg.flakeSize = 1.0f;
 
         // Power save mode reduces active flake count
         int normalFlakes = sim.getActiveFlakeCount();
@@ -157,12 +198,63 @@ public final class TestAndroidCore {
         }
         check(sim.getActiveFlakeCount() < normalFlakes, "power save mode reduces flake count");
 
-        // Reset snow clears bottom pile completely
+        // Reset snow initializes a smoothed starter drift (non-empty when maxBottomPileFrac > 0)
         sim.resetSnow(cfg);
-        check(approx(sim.getTotalPileVolume(), 0.0f, 1e-5f), "resetSnow clears bottom pile");
+        float starterVol = sim.getTotalPileVolume();
+        check(starterVol > 0.05f && starterVol <= SnowSim3D.PILE_BINS * cfg.maxBottomPileFrac,
+                "resetSnow seeds smoothed starter drift within cap");
     }
 
-    private static void testUpdateLogicManifestAndSha256() throws Exception {
+    private static void testTiltSnowRolling() {
+        SnowSim3D sim = new SnowSim3D();
+        AppConfig cfg = new AppConfig();
+        cfg.intensity = 0.50f;
+        cfg.maxBottomPileFrac = 0.16f;
+        cfg.enable3dTilt = true;
+        cfg.enableWindGusts = false;
+        cfg.windStrength = 0.0f;
+        cfg.enableSantaSleigh = false;
+
+        sim.resetSnow(cfg);
+
+        // Tilt right (tiltX > 0.5f): snow drift mass should roll downhill to the right
+        for (int i = 0; i < 150; i++) {
+            sim.step(1.0f / 30.0f, cfg, false, 0.85f, 0.0f, 0.5f);
+        }
+        float leftRightTilt = halfSum(sim, true);
+        float rightRightTilt = halfSum(sim, false);
+        check(rightRightTilt > leftRightTilt, "right tilt (tiltX > 0.5f) shifts snow mass to right");
+        checkPileBounds(sim, cfg.maxBottomPileFrac);
+
+        // Tilt left (tiltX < -0.5f): snow drift mass should roll downhill to the left
+        for (int i = 0; i < 300; i++) {
+            sim.step(1.0f / 30.0f, cfg, false, -0.85f, 0.0f, 0.5f);
+        }
+        float leftLeftTilt = halfSum(sim, true);
+        float rightLeftTilt = halfSum(sim, false);
+        check(leftLeftTilt > rightLeftTilt, "left tilt (tiltX < -0.5f) shifts snow mass to left");
+        checkPileBounds(sim, cfg.maxBottomPileFrac);
+    }
+
+    private static float halfSum(SnowSim3D sim, boolean leftHalf) {
+        int start = leftHalf ? 0 : SnowSim3D.PILE_BINS / 2;
+        int end = leftHalf ? SnowSim3D.PILE_BINS / 2 : SnowSim3D.PILE_BINS;
+        float sum = 0.0f;
+        for (int b = start; b < end; b++) {
+            sum += sim.getPileHeight(b);
+        }
+        return sum;
+    }
+
+    private static void checkPileBounds(SnowSim3D sim, float maxCap) {
+        for (int b = 0; b < SnowSim3D.PILE_BINS; b++) {
+            float h = sim.getPileHeight(b);
+            check(!Float.isNaN(h) && !Float.isInfinite(h), "pile height finite");
+            check(h >= 0.0f && h <= maxCap + 1e-5f, "pile height within [0, maxBottomPileFrac]");
+        }
+    }
+
+    private static void testUpdateLogicManifestConfigStoreAndVersionAlignment() throws Exception {
         String sample = "{\n"
                 + "  \"latest\": {\n"
                 + "    \"versionCode\": 2,\n"
@@ -196,13 +288,35 @@ public final class TestAndroidCore {
             UpdateLogic.ManifestInfo realInfo = UpdateLogic.parseManifest(realManifest);
             check(realInfo.latest != null && realInfo.latest.versionCode >= 1, "real android/version.json valid");
             check(!realInfo.versions.isEmpty(), "real android/version.json has versions");
+            check(realInfo.latest.sha256 != null && realInfo.latest.sha256.length() == 64,
+                    "real android/version.json latest sha256 is 64 chars");
+
+            if (Files.exists(Paths.get("android/AndroidManifest.xml"))) {
+                String am = new String(Files.readAllBytes(Paths.get("android/AndroidManifest.xml")), StandardCharsets.UTF_8);
+                check(am.contains("android:versionCode=\"" + realInfo.latest.versionCode + "\""),
+                        "AndroidManifest versionCode matches version.json");
+                check(am.contains("android:versionName=\"" + realInfo.latest.versionName + "\""),
+                        "AndroidManifest versionName matches version.json");
+            }
+        }
+
+        if (Files.exists(Paths.get("android/src/com/alexanderstarchenko/newyearvibe/ConfigStore.java"))) {
+            String cs = new String(Files.readAllBytes(
+                    Paths.get("android/src/com/alexanderstarchenko/newyearvibe/ConfigStore.java")), StandardCharsets.UTF_8);
+            check(cs.contains("PREFS_NAME = \"newyearvibe_prefs\""), "ConfigStore PREFS_NAME present");
+            check(cs.contains("KEY_CONFIG_JSON = \"config_json\""), "ConfigStore KEY_CONFIG_JSON present");
+            check(cs.contains("KEY_RESET_SNOW_NONCE = \"reset_snow_nonce\""), "ConfigStore KEY_RESET_SNOW_NONCE present");
+            check(cs.contains("BACKUP_FILENAME = \"NewYearVibe-settings-backup.json\""), "ConfigStore BACKUP_FILENAME present");
+            check(!cs.contains("doubleTapBottomResets"), "ConfigStore must not reference doubleTapBottomResets");
+            check(!cs.contains("KEY_SNAPSHOT_JSON"), "ConfigStore must not reference removed KEY_SNAPSHOT_JSON");
         }
     }
 
     public static void main(String[] args) throws Exception {
         testAppConfigDefaultsPresetsAndJson();
         testSnowSim3DPhysicsParallaxIdleAndTouch();
-        testUpdateLogicManifestAndSha256();
+        testTiltSnowRolling();
+        testUpdateLogicManifestConfigStoreAndVersionAlignment();
         System.out.println("All NewYearVibe Android core tests passed!");
     }
 }

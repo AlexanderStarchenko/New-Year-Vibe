@@ -262,7 +262,7 @@ public final class NewYearRenderer3D {
         drawBottomPile(sim, cfg, time, theme);
 
         // 5. 3D Volumetric Snowflakes (1 draw call)
-        int flakeCount = sim.fillVertexBuffer(snowScratch);
+        int flakeCount = sim.fillVertexBuffer(snowScratch, cfg);
         if (flakeCount > 0) {
             snowBuf.clear();
             snowBuf.put(snowScratch, 0, flakeCount * SnowSim3D.FLOATS_PER_FLAKE);
@@ -302,7 +302,7 @@ public final class NewYearRenderer3D {
 
         // 6. Top Festive Garland (below status bar)
         if (cfg.enableGarlands) {
-            drawTopGarland(time, theme, camX);
+            drawTopGarland(time, theme, camX, camY);
         }
 
         // 7. Strong Procedural Corner Frost
@@ -327,13 +327,13 @@ public final class NewYearRenderer3D {
     }
 
     private void drawBottomPile(SnowSim3D sim, AppConfig cfg, float time, int theme) {
-        if (sim.getTotalPileVolume() <= 0.005f) return;
+        if (sim.getTotalPileVolume() <= 0.001f && cfg.maxBottomPileFrac <= 0.001f) return;
 
         int pi = 0;
         for (int i = 0; i < SnowSim3D.PILE_BINS; i++) {
             float x = -1.0f + (i / (float) (SnowSim3D.PILE_BINS - 1)) * 2.0f;
             float h = sim.getPileHeight(i);
-            float topY = -1.0f + h * 2.0f;
+            float topY = -1.0f + (SnowSim3D.PILE_BASE_FRAC + h) * 2.0f;
             pileScratch[pi++] = x; pileScratch[pi++] = -1.02f; pileScratch[pi++] = 0.0f;
             pileScratch[pi++] = x; pileScratch[pi++] = topY;   pileScratch[pi++] = 1.0f;
         }
@@ -355,10 +355,11 @@ public final class NewYearRenderer3D {
         GLES20.glDisableVertexAttribArray(aPos);
     }
 
-    private void drawTopGarland(float time, int theme, float camX) {
-        float offsetX = -camX * 0.25f;
+    private void drawTopGarland(float time, int theme, float camX, float camY) {
+        float offsetX = -camX * 0.32f;
+        float offsetY = -camY * 0.06f;
         GLES20.glUseProgram(progFlat);
-        GLES20.glUniform2f(GLES20.glGetUniformLocation(progFlat, "uOffset"), offsetX, 0.0f);
+        GLES20.glUniform2f(GLES20.glGetUniformLocation(progFlat, "uOffset"), offsetX, offsetY);
 
         int aPos = GLES20.glGetAttribLocation(progFlat, "aPos");
         int aCol = GLES20.glGetAttribLocation(progFlat, "aColor");
@@ -405,7 +406,7 @@ public final class NewYearRenderer3D {
         garlandBulbBuf.position(0);
 
         GLES20.glUseProgram(progBulb);
-        GLES20.glUniform2f(GLES20.glGetUniformLocation(progBulb, "uOffset"), offsetX, 0.0f);
+        GLES20.glUniform2f(GLES20.glGetUniformLocation(progBulb, "uOffset"), offsetX, offsetY);
         GLES20.glUniform1f(GLES20.glGetUniformLocation(progBulb, "uPointSize"),
                 Math.min(maxPointSize, 16.0f * dpiScale));
 

@@ -6,11 +6,14 @@ public final class SnowSim3D {
     public static final int MAX_FLAKES = 520;
     public static final int PILE_BINS = 96;
     public static final int FLOATS_PER_FLAKE = 8;
+    /** Baseline height of the snow drift above the screen bottom (clears Android nav bar). */
+    public static final float PILE_BASE_FRAC = 0.085f;
 
     private static final float TWO_PI = (float) (Math.PI * 2.0);
     private static final float Z_MIN = 0.38f;
     private static final float Z_MAX = 3.00f;
     private static final float IDLE_TIMEOUT_SEC = 45.0f;
+    private static final float[] MOUND_WEIGHTS = {0.10f, 0.20f, 0.40f, 0.20f, 0.10f};
 
     // Primitive SoA particle arrays (zero GC allocations per frame)
     private final float[] fx = new float[MAX_FLAKES];
@@ -35,6 +38,7 @@ public final class SnowSim3D {
     private float currentWind = 0.0f;
     private float camX = 0.0f;
     private float camY = 0.0f;
+    private float tiltSlideVel = 0.0f;
     private float idleSeconds = 0.0f;
     private boolean idleThrottled = false;
 
@@ -67,7 +71,6 @@ public final class SnowSim3D {
     }
 
     private void initFlake(int idx, boolean atTop, AppConfig cfg) {
-        float sizeScale = (cfg != null) ? cfg.flakeSize : 1.0f;
         // Depth distribution biased slightly toward mid/far for atmospheric 3D look
         float u = rand01();
         float z;
@@ -90,7 +93,7 @@ public final class SnowSim3D {
         fphase[idx] = randRange(0.0f, TWO_PI);
         fswayAmp[idx] = randRange(0.04f, 0.14f);
         fswayFreq[idx] = randRange(0.9f, 2.2f);
-        fradius[idx] = randRange(4.5f, 9.5f) * sizeScale;
+        fradius[idx] = randRange(4.5f, 9.5f);
         falpha[idx] = clampF(1.02f - (z - Z_MIN) / (Z_MAX - Z_MIN) * 0.50f, 0.40f, 0.96f);
         fsparkle[idx] = rand01();
         fcrystal[idx] = (z >= 0.68f && z <= 1.85f && rand01() < 0.32f);
@@ -102,10 +105,24 @@ public final class SnowSim3D {
         Arrays.fill(bottomPile, 0.0f);
         Arrays.fill(factive, false);
         activeCount = 0;
+        tiltSlideVel = 0.0f;
         idleSeconds = 0.0f;
         idleThrottled = false;
         santaActive = false;
         santaTimer = 10.0f;
+
+        float maxCap = (cfg != null) ? clampF(cfg.maxBottomPileFrac, 0.0f, 0.22f) : 0.14f;
+        if (maxCap > 0.0f) {
+            float baseSeed = maxCap * 0.25f;
+            for (int b = 0; b < PILE_BINS; b++) {
+                float t = b / (float) (PILE_BINS - 1);
+                float wave = 0.86f
+                        + 0.20f * (float) Math.sin(t * Math.PI * 2.3f + 0.6f)
+                        + 0.09f * (float) Math.cos(t * Math.PI * 5.1f);
+                bottomPile[b] = clampF(baseSeed * wave, 0.0f, maxCap);
+            }
+            relaxPile(maxCap, 3);
+        }
 
         int initial = (cfg != null) ? targetFlakeCount(cfg, false) : 220;
         initial = Math.min(MAX_FLAKES, Math.max(40, initial));
@@ -146,16 +163,16 @@ public final class SnowSim3D {
         float ty = cfg.enable3dTilt ? clampF(tiltY, -1.0f, 1.0f) : 0.0f;
         float hOff = clampF(homeOffsetX, 0.0f, 1.0f) - 0.5f;
 
-        float targetCamX = (tx * 0.22f + hOff * 0.36f) * depthScale
+        float targetCamX = (tx * 0.38f + hOff * 0.36f) * depthScale
                 + (float) Math.sin(timeSec * 0.35f) * 0.025f * depthScale;
-        float targetCamY = (ty * 0.15f) * depthScale
+        float targetCamY = (ty * 0.26f) * depthScale
                 + (float) Math.cos(timeSec * 0.28f) * 0.015f * depthScale;
 
         float camLerp = Math.min(1.0f, dt * 6.0f);
         camX += (targetCamX - camX) * camLerp;
         camY += (targetCamY - camY) * camLerp;
 
-        // Wind & gusts
+        // Wind & gusts + 3D tilt horizontal drift
         float baseWind = cfg.windStrength * 0.38f;
         float gust = 0.0f;
         if (cfg.enableWindGusts) {
@@ -164,6 +181,7 @@ public final class SnowSim3D {
                     + (float) Math.sin(timeSec * 1.13f) * 0.35f) * gustAmp;
         }
         currentWind = baseWind + gust;
+        float tiltDriftX = cfg.enable3dTilt ? tx * (0.45f + 0.35f * depthScale) : 0.0f;
 
         int targetNormal = targetFlakeCount(cfg, powerSaveMode);
         int normalCount = 0;
@@ -182,7 +200,14 @@ public final class SnowSim3D {
             }
         }
 
-        float maxPileCap = Math.min(cfg.maxBottomPileFrac, 0.22f);
+        float maxPileCap = clampF(cfg.maxBottomPileFrac, 0.0f, 0.22f);
+        // Immediately clamp existing pile columns when maxBottomPileFrac decreases
+        for (int b = 0; b < PILE_BINS; b++) {
+            if (bottomPile[b] > maxPileCap) {
+                bottomPile[b] = maxPileCap;
+            }
+        }
+
         float accumAmount = idleThrottled ? 0.0f : (0.0011f * (0.65f + cfg.intensity * 0.65f));
         float camShiftX = camX * 0.45f;
         float camShiftY = camY * 0.45f;
@@ -196,12 +221,12 @@ public final class SnowSim3D {
             if (ffromTouch[i]) {
                 fvy[i] -= 0.95f * dt;
                 fvx[i] *= Math.max(0.0f, 1.0f - 1.8f * dt);
-                fx[i] += (fvx[i] + currentWind * 0.35f) * dt;
+                fx[i] += (fvx[i] + (currentWind + tiltDriftX) * 0.35f) * dt;
                 fy[i] += fvy[i] * dt;
             } else {
                 float sway = (float) Math.sin(fphase[i] + timeSec * fswayFreq[i]) * fswayAmp[i];
                 fvx[i] *= Math.max(0.0f, 1.0f - 2.4f * dt);
-                fx[i] += (currentWind * (0.65f + 0.35f * invZ) + sway + fvx[i]) * dt;
+                fx[i] += ((currentWind + tiltDriftX) * (0.65f + 0.35f * invZ) + sway + fvx[i]) * dt;
                 fy[i] += fvy[i] * dt;
             }
 
@@ -217,14 +242,15 @@ public final class SnowSim3D {
                 ndcX = (fx[i] - camShiftX) * invZ;
             }
 
-            // Check landing on bottom snow pile
+            // Check landing on raised bottom snow pile (sits above PILE_BASE_FRAC)
             float normX = (ndcX + 1.0f) * 0.5f;
             int bin = Math.max(0, Math.min(PILE_BINS - 1, (int) (normX * PILE_BINS)));
-            float pileTopNdc = -1.0f + bottomPile[bin] * 2.0f;
+            float pileTopNdc = -1.0f + (PILE_BASE_FRAC + bottomPile[bin]) * 2.0f;
 
             if (ndcY <= pileTopNdc && (fvy[i] < 0.0f)) {
-                if (accumAmount > 0.0f && normX >= -0.05f && normX <= 1.05f) {
-                    float dep = accumAmount * (ffromTouch[i] ? 1.5f : 1.0f);
+                if (accumAmount > 0.0f && maxPileCap > 0.0f && normX >= -0.05f && normX <= 1.05f) {
+                    float lowBoost = (bottomPile[bin] < maxPileCap * 0.35f) ? 1.6f : 1.0f;
+                    float dep = accumAmount * lowBoost * (ffromTouch[i] ? 1.5f : 1.0f);
                     bottomPile[bin] = Math.min(maxPileCap, bottomPile[bin] + dep);
                     if (bin > 0) bottomPile[bin - 1] = Math.min(maxPileCap, bottomPile[bin - 1] + dep * 0.45f);
                     if (bin + 1 < PILE_BINS) bottomPile[bin + 1] = Math.min(maxPileCap, bottomPile[bin + 1] + dep * 0.45f);
@@ -242,6 +268,44 @@ public final class SnowSim3D {
                     if (!ffromTouch[i]) normalCount--;
                 } else {
                     initFlake(i, true, cfg);
+                }
+            }
+        }
+
+        // Tilt snow rolling & sliding along bottomPile (tiltX > 0 rolls right, tiltX < 0 rolls left)
+        if (cfg.enable3dTilt && Math.abs(tx) > 0.06f) {
+            float targetSlide = Math.signum(tx) * (Math.abs(tx) - 0.06f) / 0.94f;
+            tiltSlideVel += (targetSlide - tiltSlideVel) * Math.min(1.0f, dt * 4.5f);
+        } else {
+            tiltSlideVel *= Math.max(0.0f, 1.0f - dt * 5.0f);
+        }
+
+        if (maxPileCap > 0.0f && Math.abs(tiltSlideVel) > 0.01f) {
+            float fluxRate = Math.min(0.45f, Math.abs(tiltSlideVel) * dt * 2.4f);
+            boolean rollRight = tiltSlideVel > 0.0f;
+            for (int pass = 0; pass < 2; pass++) {
+                if (rollRight) {
+                    for (int b = PILE_BINS - 2; b >= 0; b--) {
+                        float avail = bottomPile[b];
+                        float room = maxPileCap - bottomPile[b + 1];
+                        if (avail > 0.0001f && room > 0.0f) {
+                            float slopeBias = clampF(1.0f + (avail - bottomPile[b + 1]) * 18.0f, 0.25f, 1.8f);
+                            float transfer = Math.min(avail * 0.5f, Math.min(room, avail * fluxRate * slopeBias));
+                            bottomPile[b] -= transfer;
+                            bottomPile[b + 1] += transfer;
+                        }
+                    }
+                } else {
+                    for (int b = 1; b < PILE_BINS; b++) {
+                        float avail = bottomPile[b];
+                        float room = maxPileCap - bottomPile[b - 1];
+                        if (avail > 0.0001f && room > 0.0f) {
+                            float slopeBias = clampF(1.0f + (avail - bottomPile[b - 1]) * 18.0f, 0.25f, 1.8f);
+                            float transfer = Math.min(avail * 0.5f, Math.min(room, avail * fluxRate * slopeBias));
+                            bottomPile[b] -= transfer;
+                            bottomPile[b - 1] += transfer;
+                        }
+                    }
                 }
             }
         }
@@ -355,9 +419,11 @@ public final class SnowSim3D {
             }
         }
 
-        float maxCap = (cfg != null) ? Math.min(cfg.maxBottomPileFrac, 0.22f) : 0.14f;
-        // Affect bottom pile if touch is near the bottom drift
-        if (touchNdcY <= -1.0f + maxCap * 2.0f + 0.24f) {
+        float maxCap = (cfg != null) ? clampF(cfg.maxBottomPileFrac, 0.0f, 0.22f) : 0.14f;
+        float minHitNormY = 1.0f - PILE_BASE_FRAC - maxCap - 0.16f;
+        float maxHitNormY = 1.0f - PILE_BASE_FRAC * 0.25f;
+        // Affect bottom pile if touch is in the raised snow drift zone above the nav bar
+        if (normY >= minHitNormY && normY <= maxHitNormY) {
             int centerBin = Math.max(0, Math.min(PILE_BINS - 1, (int) (clampF(normX, 0.0f, 1.0f) * PILE_BINS)));
             int radBins = 7;
             float displacedLeft = 0.0f;
@@ -398,10 +464,9 @@ public final class SnowSim3D {
 
     private void depositMound(int centerBin, float total, float maxCap) {
         if (total <= 0.0001f) return;
-        final float[] w = {0.10f, 0.20f, 0.40f, 0.20f, 0.10f};
         for (int k = -2; k <= 2; k++) {
             int idx = Math.max(0, Math.min(PILE_BINS - 1, centerBin + k));
-            bottomPile[idx] = Math.min(maxCap, bottomPile[idx] + total * w[k + 2]);
+            bottomPile[idx] = Math.min(maxCap, bottomPile[idx] + total * MOUND_WEIGHTS[k + 2]);
         }
     }
 
@@ -433,9 +498,17 @@ public final class SnowSim3D {
      * Packs active snowflakes into outData (FLOATS_PER_FLAKE per vertex) and returns vertex count.
      */
     public int fillVertexBuffer(float[] outData) {
+        return fillVertexBuffer(outData, null);
+    }
+
+    /**
+     * Packs active snowflakes into outData (FLOATS_PER_FLAKE per vertex) with dynamic cfg.flakeSize scaling.
+     */
+    public int fillVertexBuffer(float[] outData, AppConfig cfg) {
         int written = 0;
         float camShiftX = camX * 0.45f;
         float camShiftY = camY * 0.45f;
+        float sizeScale = (cfg != null) ? clampF(cfg.flakeSize, 0.5f, 2.0f) : 1.0f;
         for (int i = 0; i < MAX_FLAKES; i++) {
             if (!factive[i]) continue;
             float invZ = 1.0f / fz[i];
@@ -445,7 +518,7 @@ public final class SnowSim3D {
             outData[off] = ndcX;
             outData[off + 1] = ndcY;
             outData[off + 2] = invZ;
-            outData[off + 3] = fradius[i];
+            outData[off + 3] = fradius[i] * sizeScale;
             outData[off + 4] = falpha[i];
             outData[off + 5] = fsparkle[i];
             outData[off + 6] = fcrystal[i] ? 1.0f : 0.0f;

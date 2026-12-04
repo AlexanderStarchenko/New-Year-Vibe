@@ -11,7 +11,6 @@ public final class AppConfig {
     public boolean enable3dTilt = true;
     public float depth3dStrength = 0.85f;
     public boolean touchInteraction = true;
-    public boolean doubleTapBottomResets = true;
 
     public int theme = 0; // 0 = ClassicWinter, 1 = NorthernLights, 2 = GoldenHoliday
     public boolean enableFrostCorners = true;
@@ -41,7 +40,6 @@ public final class AppConfig {
         c.enable3dTilt = enable3dTilt;
         c.depth3dStrength = depth3dStrength;
         c.touchInteraction = touchInteraction;
-        c.doubleTapBottomResets = doubleTapBottomResets;
         c.theme = theme;
         c.enableFrostCorners = enableFrostCorners;
         c.frostIntensity = frostIntensity;
@@ -112,7 +110,6 @@ public final class AppConfig {
         appendBool(sb, "enable3dTilt", enable3dTilt, true);
         appendFloat(sb, "depth3dStrength", depth3dStrength, true);
         appendBool(sb, "touchInteraction", touchInteraction, true);
-        appendBool(sb, "doubleTapBottomResets", doubleTapBottomResets, true);
         appendInt(sb, "theme", theme, true);
         appendBool(sb, "enableFrostCorners", enableFrostCorners, true);
         appendFloat(sb, "frostIntensity", frostIntensity, true);
@@ -152,7 +149,6 @@ public final class AppConfig {
             else if ("enable3dTilt".equals(key)) cfg.enable3dTilt = parseBool(val, cfg.enable3dTilt);
             else if ("depth3dStrength".equals(key)) cfg.depth3dStrength = parseFloat(val, cfg.depth3dStrength);
             else if ("touchInteraction".equals(key)) cfg.touchInteraction = parseBool(val, cfg.touchInteraction);
-            else if ("doubleTapBottomResets".equals(key)) cfg.doubleTapBottomResets = parseBool(val, cfg.doubleTapBottomResets);
             else if ("theme".equals(key)) cfg.theme = parseInt(val, cfg.theme);
             else if ("enableFrostCorners".equals(key)) cfg.enableFrostCorners = parseBool(val, cfg.enableFrostCorners);
             else if ("frostIntensity".equals(key)) cfg.frostIntensity = parseFloat(val, cfg.frostIntensity);

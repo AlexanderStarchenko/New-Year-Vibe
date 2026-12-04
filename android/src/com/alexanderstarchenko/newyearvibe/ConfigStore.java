@@ -21,7 +21,6 @@ import java.nio.charset.StandardCharsets;
 public final class ConfigStore {
     public static final String PREFS_NAME = "newyearvibe_prefs";
     public static final String KEY_CONFIG_JSON = "config_json";
-    public static final String KEY_SNAPSHOT_JSON = "snapshot_json";
     public static final String KEY_RESET_SNOW_NONCE = "reset_snow_nonce";
     public static final String BACKUP_FILENAME = "NewYearVibe-settings-backup.json";
 
@@ -46,24 +45,6 @@ public final class ConfigStore {
         SharedPreferences p = prefs(ctx);
         long next = p.getLong(KEY_RESET_SNOW_NONCE, 0L) + 1L;
         p.edit().putLong(KEY_RESET_SNOW_NONCE, next).apply();
-    }
-
-    public static void saveSnapshot(Context ctx, AppConfig cfg) {
-        if (cfg == null) return;
-        prefs(ctx).edit().putString(KEY_SNAPSHOT_JSON, cfg.toJsonString()).apply();
-    }
-
-    public static boolean hasSnapshot(Context ctx) {
-        String s = prefs(ctx).getString(KEY_SNAPSHOT_JSON, null);
-        return s != null && !s.trim().isEmpty();
-    }
-
-    public static AppConfig restoreSnapshot(Context ctx) {
-        String s = prefs(ctx).getString(KEY_SNAPSHOT_JSON, null);
-        if (s == null || s.trim().isEmpty()) return null;
-        AppConfig restored = AppConfig.fromJsonString(s);
-        save(ctx, restored);
-        return restored;
     }
 
     public static AppConfig resetToDefaults(Context ctx) {

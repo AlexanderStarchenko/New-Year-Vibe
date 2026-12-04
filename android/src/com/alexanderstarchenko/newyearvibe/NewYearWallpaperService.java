@@ -46,7 +46,7 @@ public final class NewYearWallpaperService extends WallpaperService {
         private volatile int surfaceW = 1;
         private volatile int surfaceH = 1;
 
-        private AppConfig cfg;
+        private volatile AppConfig cfg;
         private long lastResetNonce = 0L;
         private volatile float tiltX = 0.0f;
         private volatile float tiltY = 0.0f;
@@ -55,7 +55,6 @@ public final class NewYearWallpaperService extends WallpaperService {
         private float prevTouchX = 0.0f;
         private float prevTouchY = 0.0f;
         private long prevTouchTimeMs = 0L;
-        private long lastBottomTapMs = 0L;
         private boolean prevSantaActive = false;
 
         private SensorManager sensorManager;
@@ -145,8 +144,24 @@ public final class NewYearWallpaperService extends WallpaperService {
         @Override
         public void onVisibilityChanged(boolean visible) {
             this.visible = visible;
-            synchronized (lock) {
-                lock.notifyAll();
+            if (visible) {
+                SharedPreferences prefs = ConfigStore.prefs(NewYearWallpaperService.this);
+                AppConfig loaded = ConfigStore.load(NewYearWallpaperService.this);
+                cfg = loaded;
+                long nonce = prefs.getLong(ConfigStore.KEY_RESET_SNOW_NONCE, 0L);
+                synchronized (lock) {
+                    if (nonce != lastResetNonce) {
+                        lastResetNonce = nonce;
+                        sim.resetSnow(loaded);
+                    } else {
+                        sim.notifyActivity();
+                    }
+                    lock.notifyAll();
+                }
+            } else {
+                synchronized (lock) {
+                    lock.notifyAll();
+                }
             }
             updateSensorRegistration();
             AppConfig snap = cfg;
@@ -178,18 +193,6 @@ public final class NewYearWallpaperService extends WallpaperService {
                 prevTouchY = normY;
                 prevTouchTimeMs = now;
 
-                // Double-tap near bottom snow pile resets snow if enabled
-                float maxPileTopNormY = 1.0f - Math.min(snap.maxBottomPileFrac, 0.22f) - 0.08f;
-                if (snap.doubleTapBottomResets && normY >= maxPileTopNormY) {
-                    if (now - lastBottomTapMs <= 340L) {
-                        synchronized (lock) {
-                            sim.resetSnow(snap);
-                        }
-                        lastBottomTapMs = 0L;
-                        return;
-                    }
-                    lastBottomTapMs = now;
-                }
                 synchronized (lock) {
                     sim.onTouch(normX, normY, 0.0f, 0.0f, false, snap);
                 }
@@ -209,10 +212,15 @@ public final class NewYearWallpaperService extends WallpaperService {
 
         @Override
         public void onSharedPreferenceChanged(SharedPreferences prefs, String key) {
-            if (ConfigStore.KEY_CONFIG_JSON.equals(key)) {
-                cfg = ConfigStore.load(NewYearWallpaperService.this);
+            if (ConfigStore.KEY_CONFIG_JSON.equals(key) || key == null) {
+                AppConfig loaded = ConfigStore.load(NewYearWallpaperService.this);
+                cfg = loaded;
                 updateSensorRegistration();
-                sound.update(cfg.enableFireplaceSound, visible, cfg.soundVolume);
+                sound.update(loaded.enableFireplaceSound, visible, loaded.soundVolume);
+                synchronized (lock) {
+                    sim.notifyActivity();
+                    lock.notifyAll();
+                }
             } else if (ConfigStore.KEY_RESET_SNOW_NONCE.equals(key)) {
                 long nonce = prefs.getLong(ConfigStore.KEY_RESET_SNOW_NONCE, 0L);
                 if (nonce != lastResetNonce) {
@@ -227,11 +235,18 @@ public final class NewYearWallpaperService extends WallpaperService {
         @Override
         public void onSensorChanged(SensorEvent event) {
             if (event == null || event.values == null || event.values.length < 2) return;
-            // Normalize gravity (~9.81 m/s^2) into gentle [-1..1] tilt values
+            AppConfig snap = cfg;
+            if (snap != null && !snap.enable3dTilt) {
+                tiltX = 0.0f;
+                tiltY = 0.0f;
+                return;
+            }
+            // Normalize gravity (~9.81 m/s^2) into gentle [-1..1] tilt values.
+            // In Android portrait sensor coordinates, tilting right gives event.values[0] < 0, so gx > 0.
             float gx = Math.max(-1.0f, Math.min(1.0f, -event.values[0] / 7.5f));
             float gy = Math.max(-1.0f, Math.min(1.0f, (event.values[1] - 4.5f) / 7.5f));
-            tiltX = tiltX * 0.80f + gx * 0.20f;
-            tiltY = tiltY * 0.80f + gy * 0.20f;
+            tiltX = tiltX * 0.78f + gx * 0.22f;
+            tiltY = tiltY * 0.78f + gy * 0.22f;
         }
 
         @Override
@@ -269,13 +284,18 @@ public final class NewYearWallpaperService extends WallpaperService {
         }
 
         private void updateSensorRegistration() {
-            if (sensorManager == null || tiltSensor == null) return;
             AppConfig snap = cfg;
             boolean needSensor = visible && snap != null && snap.enable3dTilt
                     && !(powerSaveMode && snap.autoBatterySaver);
-            sensorManager.unregisterListener(this);
-            if (needSensor) {
-                sensorManager.registerListener(this, tiltSensor, SensorManager.SENSOR_DELAY_UI);
+            if (sensorManager != null) {
+                sensorManager.unregisterListener(this);
+                if (needSensor && tiltSensor != null) {
+                    sensorManager.registerListener(this, tiltSensor, SensorManager.SENSOR_DELAY_UI);
+                }
+            }
+            if (!needSensor) {
+                tiltX = 0.0f;
+                tiltY = 0.0f;
             }
         }
 

@@ -5,7 +5,9 @@ import android.app.AlertDialog;
 import android.app.WallpaperManager;
 import android.content.ComponentName;
 import android.content.Intent;
+import android.content.res.ColorStateList;
 import android.graphics.Color;
+import android.graphics.PorterDuff;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Build;
@@ -34,18 +36,19 @@ import java.util.Locale;
 public final class MainActivity extends Activity {
     private AppConfig cfg;
     private boolean syncingUi = false;
+    private boolean syncingSpinners = false;
+    private int spinnerSyncToken = 0;
 
     // UI Controls
     private SeekBar sbIntensity, sbWind, sbFlakeSize, sbPile, sbDepth3d, sbFrost, sbVolume;
     private TextView lblIntensity, lblWind, lblFlakeSize, lblPile, lblDepth3d, lblFrost, lblVolume;
-    private Switch sw3dTilt, swTouch, swDoubleTap, swFrostCorners, swGarlands, swMountains,
+    private Switch sw3dTilt, swTouch, swFrostCorners, swGarlands, swMountains,
             swSanta, swWindGusts, swSparkles, swBatterySaver, swFireplace, swSleighBells;
     private Spinner spTheme, spFps;
 
     private TextView txtUpdateStatus;
     private ProgressBar progressUpdate;
     private Button btnInstallUpdate;
-    private Button btnRestoreSnapshot;
 
     private UpdateLogic.ManifestInfo cachedManifest;
     private UpdateLogic.ReleaseEntry availableNewerRelease;
@@ -55,26 +58,22 @@ public final class MainActivity extends Activity {
         super.onCreate(savedInstanceState);
         cfg = ConfigStore.load(this);
 
-        // Save an initial snapshot if none exists yet so user always has something to revert to
-        if (!ConfigStore.hasSnapshot(this)) {
-            ConfigStore.saveSnapshot(this, cfg);
-        }
-
         ScrollView scroll = new ScrollView(this);
         scroll.setBackgroundColor(Color.rgb(11, 18, 34));
         scroll.setFillViewport(true);
+        scroll.setClipToPadding(false);
 
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         int pad = dp(16);
-        root.setPadding(pad, pad, pad, dp(28));
+        root.setPadding(pad, pad, pad, dp(40));
         scroll.addView(root, new ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         // Edge-to-edge safe padding for modern Android status/navigation bars
         scroll.setOnApplyWindowInsetsListener((v, insets) -> {
             int[] bars = extractSystemBarInsets(insets);
-            root.setPadding(pad, pad + bars[0], pad, dp(28) + bars[1]);
+            root.setPadding(pad, pad + bars[0], pad, dp(40) + bars[1]);
             return insets;
         });
 
@@ -86,6 +85,7 @@ public final class MainActivity extends Activity {
         buildUpdateAndRollbackCard(root);
 
         setContentView(scroll);
+        scroll.requestApplyInsets();
         syncUiFromConfig();
     }
 
@@ -188,7 +188,6 @@ public final class MainActivity extends Activity {
 
         sw3dTilt = addSwitchRow(card, "3D-наклон телефона (гироскоп / гравитация)");
         swTouch = addSwitchRow(card, "Раздувать и разгребать снег касаниями");
-        swDoubleTap = addSwitchRow(card, "Двойной тап по сугробу — сбросить снег");
 
         root.addView(card, cardLayoutParams());
     }
@@ -248,7 +247,7 @@ public final class MainActivity extends Activity {
 
     private void buildUpdateAndRollbackCard(LinearLayout root) {
         LinearLayout card = makeCard();
-        card.addView(makeSectionHeader("Обновления и «Вернуть как было»"));
+        card.addView(makeSectionHeader("Обновления и резервные копии"));
 
         txtUpdateStatus = makeSubtitle("Нажмите «Проверить обновления», чтобы проверить выход новой версии на GitHub.", 13);
         LinearLayout.LayoutParams lpSt = new LinearLayout.LayoutParams(
@@ -273,41 +272,10 @@ public final class MainActivity extends Activity {
         btnInstallUpdate.setOnClickListener(v -> startUpdateInstall());
         card.addView(btnInstallUpdate, buttonMargins());
 
-        // Settings rollback section
-        LinearLayout snapRow = new LinearLayout(this);
-        snapRow.setOrientation(LinearLayout.HORIZONTAL);
-
-        Button btnSaveSnap = makeSecondaryButton("Сохранить снимок настроек");
-        btnSaveSnap.setTextSize(12);
-        btnSaveSnap.setOnClickListener(v -> {
-            ConfigStore.saveSnapshot(this, cfg);
-            btnRestoreSnapshot.setEnabled(true);
-            toast("Снимок текущих настроек сохранён");
-        });
-        LinearLayout.LayoutParams lpS1 = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.0f);
-        lpS1.rightMargin = dp(6);
-        snapRow.addView(btnSaveSnap, lpS1);
-
-        btnRestoreSnapshot = makeSecondaryButton("Откатить настройки как было");
-        btnRestoreSnapshot.setTextSize(12);
-        btnRestoreSnapshot.setEnabled(ConfigStore.hasSnapshot(this));
-        btnRestoreSnapshot.setOnClickListener(v -> {
-            AppConfig prev = ConfigStore.restoreSnapshot(this);
-            if (prev != null) {
-                cfg = prev;
-                syncUiFromConfig();
-                toast("Прежние настройки восстановлены");
-            }
-        });
-        LinearLayout.LayoutParams lpS2 = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.0f);
-        lpS2.leftMargin = dp(6);
-        snapRow.addView(btnRestoreSnapshot, lpS2);
-        card.addView(snapRow, buttonMargins());
-
         LinearLayout dlRow = new LinearLayout(this);
         dlRow.setOrientation(LinearLayout.HORIZONTAL);
 
-        Button btnExport = makeSecondaryButton("Бэкап APK + настроек");
+        Button btnExport = makeSecondaryButton("Бэкап текущего APK + настроек");
         btnExport.setTextSize(12);
         btnExport.setOnClickListener(v -> {
             UpdateManager.backupCurrentApk(this);
@@ -340,10 +308,9 @@ public final class MainActivity extends Activity {
 
         Button btnResetDefaults = makeSecondaryButton("Сбросить настройки по умолчанию");
         btnResetDefaults.setOnClickListener(v -> {
-            ConfigStore.saveSnapshot(this, cfg);
             cfg = ConfigStore.resetToDefaults(this);
             syncUiFromConfig();
-            toast("Настройки сброшены (предыдущие сохранены в снимке)");
+            toast("Настройки сброшены по умолчанию");
         });
         card.addView(btnResetDefaults, buttonMargins());
 
@@ -503,7 +470,10 @@ public final class MainActivity extends Activity {
     }
 
     private void syncUiFromConfig() {
-        syncingUi_true();
+        syncingUi = true;
+        syncingSpinners = true;
+        final int token = ++spinnerSyncToken;
+
         sbIntensity.setProgress(Math.round(cfg.intensity * 100.0f));
         sbWind.setProgress(Math.round((cfg.windStrength + 1.0f) * 100.0f));
         sbFlakeSize.setProgress(Math.round(cfg.flakeSize * 100.0f));
@@ -514,7 +484,6 @@ public final class MainActivity extends Activity {
 
         sw3dTilt.setChecked(cfg.enable3dTilt);
         swTouch.setChecked(cfg.touchInteraction);
-        swDoubleTap.setChecked(cfg.doubleTapBottomResets);
         swFrostCorners.setChecked(cfg.enableFrostCorners);
         swGarlands.setChecked(cfg.enableGarlands);
         swMountains.setChecked(cfg.enableMountains);
@@ -525,16 +494,18 @@ public final class MainActivity extends Activity {
         swFireplace.setChecked(cfg.enableFireplaceSound);
         swSleighBells.setChecked(cfg.enableSleighBells);
 
-        spTheme.setSelection(Math.max(0, Math.min(2, cfg.theme)));
+        int themeIdx = Math.max(0, Math.min(2, cfg.theme));
+        spTheme.setSelection(themeIdx, false);
         int fpsIdx = (cfg.targetFps <= 35) ? 0 : (cfg.targetFps <= 52 ? 1 : 2);
-        spFps.setSelection(fpsIdx);
+        spFps.setSelection(fpsIdx, false);
 
         updateValueLabels();
         syncingUi = false;
-    }
-
-    private void syncingUi_true() {
-        syncingUi = true;
+        spFps.post(() -> {
+            if (spinnerSyncToken == token) {
+                syncingSpinners = false;
+            }
+        });
     }
 
     private void applyUiToConfig() {
@@ -549,7 +520,6 @@ public final class MainActivity extends Activity {
 
         cfg.enable3dTilt = sw3dTilt.isChecked();
         cfg.touchInteraction = swTouch.isChecked();
-        cfg.doubleTapBottomResets = swDoubleTap.isChecked();
         cfg.enableFrostCorners = swFrostCorners.isChecked();
         cfg.enableGarlands = swGarlands.isChecked();
         cfg.enableMountains = swMountains.isChecked();
@@ -560,9 +530,11 @@ public final class MainActivity extends Activity {
         cfg.enableFireplaceSound = swFireplace.isChecked();
         cfg.enableSleighBells = swSleighBells.isChecked();
 
-        cfg.theme = spTheme.getSelectedItemPosition();
-        int fpsSel = spFps.getSelectedItemPosition();
-        cfg.targetFps = (fpsSel == 0) ? 30 : (fpsSel == 2 ? 60 : 45);
+        if (!syncingSpinners) {
+            cfg.theme = spTheme.getSelectedItemPosition();
+            int fpsSel = spFps.getSelectedItemPosition();
+            cfg.targetFps = (fpsSel == 0) ? 30 : (fpsSel == 2 ? 60 : 45);
+        }
 
         cfg.clamp();
         updateValueLabels();
@@ -605,6 +577,13 @@ public final class MainActivity extends Activity {
         if (Build.VERSION.SDK_INT >= 26) {
             sb.setMin(minVal);
         }
+        sb.setThumbTintList(ColorStateList.valueOf(0xFF38BDF8));
+        sb.setThumbTintMode(PorterDuff.Mode.SRC_IN);
+        sb.setProgressTintList(ColorStateList.valueOf(0xFF38BDF8));
+        sb.setProgressTintMode(PorterDuff.Mode.SRC_IN);
+        sb.setProgressBackgroundTintList(ColorStateList.valueOf(0xFF334155));
+        sb.setProgressBackgroundTintMode(PorterDuff.Mode.SRC_IN);
+
         sb.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override
             public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
@@ -621,7 +600,11 @@ public final class MainActivity extends Activity {
             public void onStartTrackingTouch(SeekBar seekBar) {}
 
             @Override
-            public void onStopTrackingTouch(SeekBar seekBar) {}
+            public void onStopTrackingTouch(SeekBar seekBar) {
+                if (!syncingUi) {
+                    applyUiToConfig();
+                }
+            }
         });
         LinearLayout.LayoutParams lpSb = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -637,9 +620,24 @@ public final class MainActivity extends Activity {
     private Switch addSwitchRow(LinearLayout parent, String label) {
         Switch sw = new Switch(this);
         sw.setText(label);
-        sw.setTextColor(Color.rgb(225, 235, 250));
+        sw.setTextColor(0xFFF1F5F9);
         sw.setTextSize(14);
-        sw.setPadding(0, dp(6), 0, dp(6));
+        sw.setSwitchPadding(dp(12));
+        sw.setPadding(0, dp(8), 0, dp(8));
+
+        int[][] states = new int[][]{
+                new int[]{android.R.attr.state_checked},
+                new int[]{}
+        };
+        ColorStateList thumbTint = new ColorStateList(states, new int[]{0xFFF0F9FF, 0xFFCBD5E1});
+        ColorStateList trackTint = new ColorStateList(states, new int[]{0xFF38BDF8, 0xFF475569});
+        if (Build.VERSION.SDK_INT >= 23) {
+            sw.setThumbTintList(thumbTint);
+            sw.setThumbTintMode(PorterDuff.Mode.SRC_IN);
+            sw.setTrackTintList(trackTint);
+            sw.setTrackTintMode(PorterDuff.Mode.SRC_IN);
+        }
+
         sw.setOnCheckedChangeListener((btn, checked) -> applyUiToConfig());
         parent.addView(sw);
         return sw;
@@ -654,13 +652,45 @@ public final class MainActivity extends Activity {
         parent.addView(lbl, lpLbl);
 
         Spinner sp = new Spinner(this);
-        ArrayAdapter<String> adapter = new ArrayAdapter<>(this,
-                android.R.layout.simple_spinner_item, items);
+        sp.setBackgroundTintList(ColorStateList.valueOf(0xFF94A3B8));
+        GradientDrawable popupBg = new GradientDrawable();
+        popupBg.setColor(0xFF0F172A);
+        popupBg.setCornerRadius(dp(12));
+        popupBg.setStroke(dp(1), 0xFF334155);
+        sp.setPopupBackgroundDrawable(popupBg);
+
+        ArrayAdapter<String> adapter = new ArrayAdapter<String>(this,
+                android.R.layout.simple_spinner_item, items) {
+            @Override
+            public View getView(int position, View convertView, ViewGroup parentView) {
+                TextView tv = (TextView) super.getView(position, convertView, parentView);
+                tv.setTextColor(0xFFF8FAFC);
+                tv.setTextSize(14);
+                tv.setPadding(dp(8), dp(10), dp(24), dp(10));
+                return tv;
+            }
+
+            @Override
+            public View getDropDownView(int position, View convertView, ViewGroup parentView) {
+                TextView tv = (TextView) super.getDropDownView(position, convertView, parentView);
+                tv.setTextColor(0xFFF8FAFC);
+                tv.setBackgroundColor(Color.TRANSPARENT);
+                tv.setTextSize(14);
+                tv.setPadding(dp(14), dp(12), dp(14), dp(12));
+                return tv;
+            }
+        };
         adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
         sp.setAdapter(adapter);
         sp.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
             @Override
             public void onItemSelected(AdapterView<?> parentView, View view, int pos, long id) {
+                if (syncingUi || syncingSpinners) return;
+                if (parentView == spTheme && pos == cfg.theme) return;
+                if (parentView == spFps) {
+                    int fps = (pos == 0) ? 30 : (pos == 2 ? 60 : 45);
+                    if (fps == cfg.targetFps) return;
+                }
                 applyUiToConfig();
             }
 
