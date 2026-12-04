@@ -114,7 +114,7 @@ void triggerResetSnow(AppState& app) {
 
 void triggerTogglePause(AppState& app) {
     app.cfg.paused = !app.cfg.paused;
-    app.soundEngine.update(app.cfg.paused, app.cfg.soundVolume);
+    app.soundEngine.update(app.cfg.enableFireplaceSound, app.cfg.paused, app.cfg.soundVolume);
     app.tray.syncUiFromConfig();
     nyv::saveConfigToIni(app.configPath, app.cfg);
     if (app.cfg.paused) {
@@ -280,7 +280,7 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR, int) {
     }
 
     app.overlay.setInteractiveMode(app.cfg.interactiveOverlayMode && !app.cfg.paused);
-    app.soundEngine.update(app.cfg.paused, app.cfg.soundVolume);
+    app.soundEngine.update(app.cfg.enableFireplaceSound, app.cfg.paused, app.cfg.soundVolume);
 
     nyv::TrayCallbacks callbacks;
     callbacks.onConfigChanged = [&]() {
@@ -289,7 +289,7 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR, int) {
             app.registeredDeleteHotkey = app.cfg.deleteHotkey;
         }
         app.overlay.setInteractiveMode(app.cfg.interactiveOverlayMode && !app.cfg.paused);
-        app.soundEngine.update(app.cfg.paused, app.cfg.soundVolume);
+        app.soundEngine.update(app.cfg.enableFireplaceSound, app.cfg.paused, app.cfg.soundVolume);
     };
     callbacks.onResetSnow = [&]() {
         triggerResetSnow(app);

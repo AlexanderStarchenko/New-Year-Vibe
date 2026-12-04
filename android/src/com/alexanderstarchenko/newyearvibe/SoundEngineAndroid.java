@@ -1,8 +1,10 @@
 package com.alexanderstarchenko.newyearvibe;
 
+import android.content.Context;
 import android.media.AudioAttributes;
 import android.media.AudioFormat;
 import android.media.AudioTrack;
+import android.media.MediaPlayer;
 
 public final class SoundEngineAndroid {
     private static final int SAMPLE_RATE = 22050;
@@ -10,15 +12,56 @@ public final class SoundEngineAndroid {
 
     private short[] bellsPcm;
 
+    private MediaPlayer fireplacePlayer;
+    private int lastFireplaceVol = -1;
+
     private AudioTrack bellsTrack;
     private long bellsEndTimeMs = 0L;
 
-    public synchronized void update(boolean visible, int volumePercent) {
+    public synchronized void update(Context context, boolean fireplaceEnabled, boolean visible, int volumePercent) {
         int vol = Math.max(0, Math.min(100, volumePercent));
         if (!visible || vol == 0) {
             stopBells();
         } else if (bellsTrack != null && bellsTrack.getPlayState() == AudioTrack.PLAYSTATE_PLAYING) {
             bellsTrack.setVolume(vol / 100.0f);
+        }
+
+        boolean shouldPlay = fireplaceEnabled && visible && vol > 0 && context != null;
+        if (!shouldPlay) {
+            stopFireplace();
+            return;
+        }
+
+        float gain = vol / 100.0f;
+        if (fireplacePlayer != null) {
+            if (vol != lastFireplaceVol) {
+                try {
+                    fireplacePlayer.setVolume(gain, gain);
+                } catch (IllegalStateException ignored) {
+                }
+                lastFireplaceVol = vol;
+            }
+            if (!fireplacePlayer.isPlaying()) {
+                try {
+                    fireplacePlayer.start();
+                } catch (IllegalStateException ignored) {
+                    stopFireplace();
+                }
+            }
+            return;
+        }
+
+        try {
+            MediaPlayer mp = MediaPlayer.create(context, R.raw.fireplace);
+            if (mp != null) {
+                mp.setLooping(true);
+                mp.setVolume(gain, gain);
+                mp.start();
+                fireplacePlayer = mp;
+                lastFireplaceVol = vol;
+            }
+        } catch (Throwable t) {
+            stopFireplace();
         }
     }
 
@@ -62,7 +105,25 @@ public final class SoundEngineAndroid {
     }
 
     public synchronized void shutdown() {
+        stopFireplace();
         stopBells();
+    }
+
+    private void stopFireplace() {
+        if (fireplacePlayer != null) {
+            try {
+                if (fireplacePlayer.isPlaying()) {
+                    fireplacePlayer.stop();
+                }
+            } catch (IllegalStateException ignored) {
+            }
+            try {
+                fireplacePlayer.release();
+            } catch (Throwable ignored) {
+            }
+            fireplacePlayer = null;
+        }
+        lastFireplaceVol = -1;
     }
 
     private void stopBells() {

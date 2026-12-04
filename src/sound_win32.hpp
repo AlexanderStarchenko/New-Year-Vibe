@@ -19,8 +19,8 @@ public:
     SoundEngine(const SoundEngine&) = delete;
     SoundEngine& operator=(const SoundEngine&) = delete;
 
-    // Updates active sound state (stops bells when paused or volume == 0, updates volume).
-    void update(bool paused, int volumePercent);
+    // Updates continuous fireplace loop state (plays only when fireplaceEnabled && !paused && volumePercent > 0).
+    void update(bool fireplaceEnabled, bool paused, int volumePercent);
 
     // Triggers a one-shot festive sleigh bells jingle at the given volume (0..100).
     void playSleighBells(int volumePercent);
@@ -32,12 +32,22 @@ public:
     void shutdown();
 
 private:
+    void ensureFireplaceLoaded();
     void ensureBellsSynthesized();
+    void stopFireplace();
     void stopBells();
 
     static DWORD toWaveOutVolume(int volumePercent);
 
+    const uint8_t* fireplaceData_ = nullptr;
+    DWORD fireplaceDataBytes_ = 0;
     std::vector<int16_t> bellsPcm_;
+
+    HWAVEOUT fireplaceOut_ = nullptr;
+    WAVEHDR fireplaceHdr_ = {};
+    bool fireplacePrepared_ = false;
+    bool fireplacePlaying_ = false;
+    int lastFireplaceVol_ = -1;
 
     HWAVEOUT bellsOut_ = nullptr;
     WAVEHDR bellsHdr_ = {};

@@ -5,6 +5,7 @@
 #endif
 
 101 ICON "assets/app.ico"
+201 RCDATA "assets/fireplace.wav"
 1 RT_MANIFEST "assets/app.manifest"
 
 1 VERSIONINFO

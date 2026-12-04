@@ -136,6 +136,36 @@ void SoundEngine::ensureBellsSynthesized() {
     }
 }
 
+void SoundEngine::ensureFireplaceLoaded() {
+    if (fireplaceData_ && fireplaceDataBytes_ > 0) return;
+    HMODULE hMod = GetModuleHandleW(nullptr);
+    HRSRC res = FindResourceW(hMod, MAKEINTRESOURCEW(201), RT_RCDATA);
+    if (!res) return;
+    HGLOBAL mem = LoadResource(hMod, res);
+    if (!mem) return;
+    DWORD totalSize = SizeofResource(hMod, res);
+    const uint8_t* bytes = static_cast<const uint8_t*>(LockResource(mem));
+    if (!bytes || totalSize <= 44) return;
+    // Standard 44-byte PCM WAV header -> 22050 Hz, 16-bit mono PCM data
+    fireplaceData_ = bytes + 44;
+    fireplaceDataBytes_ = totalSize - 44;
+}
+
+void SoundEngine::stopFireplace() {
+    if (fireplaceOut_) {
+        waveOutReset(fireplaceOut_);
+        if (fireplacePrepared_) {
+            waveOutUnprepareHeader(fireplaceOut_, &fireplaceHdr_, sizeof(WAVEHDR));
+            fireplacePrepared_ = false;
+        }
+        waveOutClose(fireplaceOut_);
+        fireplaceOut_ = nullptr;
+    }
+    std::memset(&fireplaceHdr_, 0, sizeof(fireplaceHdr_));
+    fireplacePlaying_ = false;
+    lastFireplaceVol_ = -1;
+}
+
 void SoundEngine::stopBells() {
     if (bellsOut_) {
         waveOutReset(bellsOut_);
@@ -149,13 +179,59 @@ void SoundEngine::stopBells() {
     std::memset(&bellsHdr_, 0, sizeof(bellsHdr_));
 }
 
-void SoundEngine::update(bool paused, int volumePercent) {
+void SoundEngine::update(bool fireplaceEnabled, bool paused, int volumePercent) {
     int clampedVol = std::clamp(volumePercent, 0, 100);
     if (paused || clampedVol == 0) {
         stopBells();
     } else if (bellsOut_) {
         waveOutSetVolume(bellsOut_, toWaveOutVolume(clampedVol));
     }
+
+    bool shouldPlay = fireplaceEnabled && !paused && clampedVol > 0;
+    if (!shouldPlay) {
+        if (fireplacePlaying_ || fireplaceOut_) {
+            stopFireplace();
+        }
+        return;
+    }
+
+    if (fireplacePlaying_ && fireplaceOut_) {
+        if (clampedVol != lastFireplaceVol_) {
+            waveOutSetVolume(fireplaceOut_, toWaveOutVolume(clampedVol));
+            lastFireplaceVol_ = clampedVol;
+        }
+        return;
+    }
+
+    ensureFireplaceLoaded();
+    if (!fireplaceData_ || fireplaceDataBytes_ == 0) return;
+
+    WAVEFORMATEX wfx = makePcmFormat();
+    if (waveOutOpen(&fireplaceOut_, WAVE_MAPPER, &wfx, 0, 0, CALLBACK_NULL) != MMSYSERR_NOERROR) {
+        fireplaceOut_ = nullptr;
+        return;
+    }
+
+    std::memset(&fireplaceHdr_, 0, sizeof(fireplaceHdr_));
+    fireplaceHdr_.lpData = reinterpret_cast<LPSTR>(const_cast<uint8_t*>(fireplaceData_));
+    fireplaceHdr_.dwBufferLength = fireplaceDataBytes_;
+    fireplaceHdr_.dwFlags = WHDR_BEGINLOOP | WHDR_ENDLOOP;
+    fireplaceHdr_.dwLoops = 0xFFFFFFFFu;
+
+    if (waveOutPrepareHeader(fireplaceOut_, &fireplaceHdr_, sizeof(WAVEHDR)) != MMSYSERR_NOERROR) {
+        stopFireplace();
+        return;
+    }
+    fireplacePrepared_ = true;
+
+    waveOutSetVolume(fireplaceOut_, toWaveOutVolume(clampedVol));
+    lastFireplaceVol_ = clampedVol;
+
+    if (waveOutWrite(fireplaceOut_, &fireplaceHdr_, sizeof(WAVEHDR)) != MMSYSERR_NOERROR) {
+        stopFireplace();
+        return;
+    }
+    fireplacePlaying_ = true;
 }
 
 void SoundEngine::playSleighBells(int volumePercent) {
@@ -197,6 +273,7 @@ void SoundEngine::poll() {
 }
 
 void SoundEngine::shutdown() {
+    stopFireplace();
     stopBells();
 }
 
