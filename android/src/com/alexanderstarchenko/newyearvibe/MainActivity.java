@@ -50,7 +50,9 @@ public final class MainActivity extends Activity {
 
     private TextView txtUpdateStatus;
     private ProgressBar progressUpdate;
+    private Button btnCheckUpdates;
     private Button btnInstallUpdate;
+    private boolean checkingUpdates = false;
 
     private UpdateLogic.ManifestInfo cachedManifest;
     private UpdateLogic.ReleaseEntry availableNewerRelease;
@@ -286,9 +288,9 @@ public final class MainActivity extends Activity {
         lpProg.bottomMargin = dp(8);
         card.addView(progressUpdate, lpProg);
 
-        Button btnCheck = makePrimaryButton("Проверить обновления", Color.rgb(42, 114, 194));
-        btnCheck.setOnClickListener(v -> checkUpdatesNow());
-        card.addView(btnCheck, buttonMargins());
+        btnCheckUpdates = makePrimaryButton("Проверить обновления", Color.rgb(42, 114, 194));
+        btnCheckUpdates.setOnClickListener(v -> checkUpdatesNow());
+        card.addView(btnCheckUpdates, buttonMargins());
 
         btnInstallUpdate = makePrimaryButton("Скачать и установить поверх старой", Color.rgb(40, 156, 94));
         btnInstallUpdate.setVisibility(View.GONE);
@@ -301,8 +303,19 @@ public final class MainActivity extends Activity {
         Button btnExport = makeSecondaryButton("Бэкап текущего APK + настроек");
         btnExport.setTextSize(12);
         btnExport.setOnClickListener(v -> {
-            UpdateManager.backupCurrentApk(this);
-            toast("Копия APK и настроек сохранена в Загрузки/NewYearVibe");
+            btnExport.setEnabled(false);
+            toast("Создаю резервную копию APK и настроек...");
+            final android.content.Context appCtx = getApplicationContext();
+            new Thread(() -> {
+                boolean ok = UpdateManager.backupCurrentApkToStorage(appCtx);
+                runOnUiThread(() -> {
+                    if (isFinishing() || isDestroyed()) return;
+                    btnExport.setEnabled(true);
+                    toast(ok
+                            ? "Копия APK и настроек сохранена в Загрузки/NewYearVibe"
+                            : "Не удалось сохранить резервную копию APK");
+                });
+            }, "NYVBackupThread").start();
         });
         LinearLayout.LayoutParams lpD1 = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.0f);
         lpD1.rightMargin = dp(6);
@@ -364,23 +377,35 @@ public final class MainActivity extends Activity {
                         WallpaperManager.getInstance(this).clear();
                         toast("Живые обои отключены");
                     } catch (Throwable t) {
-                        startActivity(Intent.createChooser(
-                                new Intent(Intent.ACTION_SET_WALLPAPER), "Выберите обои"));
+                        openWallpaperChooserFallback();
                     }
                 })
-                .setNeutralButton("Выбрать картинку...", (d, w) ->
-                        startActivity(Intent.createChooser(
-                                new Intent(Intent.ACTION_SET_WALLPAPER), "Выберите обои")))
+                .setNeutralButton("Выбрать картинку...", (d, w) -> openWallpaperChooserFallback())
                 .setNegativeButton("Отмена", null)
                 .show();
     }
 
+    private void openWallpaperChooserFallback() {
+        try {
+            startActivity(Intent.createChooser(
+                    new Intent(Intent.ACTION_SET_WALLPAPER), "Выберите обои"));
+        } catch (Throwable t) {
+            toast("Откройте Настройки -> Обои, чтобы выбрать стандартные обои");
+        }
+    }
+
     private void checkUpdatesNow() {
+        if (checkingUpdates) return;
+        checkingUpdates = true;
+        if (btnCheckUpdates != null) btnCheckUpdates.setEnabled(false);
         txtUpdateStatus.setText("Проверяю обновления...");
         btnInstallUpdate.setVisibility(View.GONE);
         UpdateManager.checkForUpdates(this, new UpdateManager.ManifestCallback() {
             @Override
             public void onSuccess(UpdateLogic.ManifestInfo manifest, int localCode, String localName) {
+                if (isFinishing() || isDestroyed()) return;
+                checkingUpdates = false;
+                if (btnCheckUpdates != null) btnCheckUpdates.setEnabled(true);
                 cachedManifest = manifest;
                 if (manifest.latest != null && UpdateLogic.isNewer(manifest.latest.versionCode, localCode)) {
                     availableNewerRelease = manifest.latest;
@@ -398,6 +423,9 @@ public final class MainActivity extends Activity {
 
             @Override
             public void onError(String message) {
+                if (isFinishing() || isDestroyed()) return;
+                checkingUpdates = false;
+                if (btnCheckUpdates != null) btnCheckUpdates.setEnabled(true);
                 txtUpdateStatus.setText(message);
             }
         });
@@ -412,18 +440,22 @@ public final class MainActivity extends Activity {
         UpdateManager.downloadAndInstallUpdate(this, availableNewerRelease, new UpdateManager.ProgressCallback() {
             @Override
             public void onProgress(int percent, String status) {
+                if (isFinishing() || isDestroyed()) return;
                 progressUpdate.setProgress(percent);
                 txtUpdateStatus.setText(status);
             }
 
             @Override
             public void onComplete(String message) {
+                if (isFinishing() || isDestroyed()) return;
                 btnInstallUpdate.setEnabled(true);
+                progressUpdate.setVisibility(View.GONE);
                 txtUpdateStatus.setText(message);
             }
 
             @Override
             public void onError(String message) {
+                if (isFinishing() || isDestroyed()) return;
                 btnInstallUpdate.setEnabled(true);
                 progressUpdate.setVisibility(View.GONE);
                 txtUpdateStatus.setText(message);
@@ -474,18 +506,21 @@ public final class MainActivity extends Activity {
         return new UpdateManager.ProgressCallback() {
             @Override
             public void onProgress(int percent, String status) {
+                if (isFinishing() || isDestroyed()) return;
                 progressUpdate.setProgress(percent);
                 txtUpdateStatus.setText(status);
             }
 
             @Override
             public void onComplete(String message) {
+                if (isFinishing() || isDestroyed()) return;
                 progressUpdate.setVisibility(View.GONE);
                 txtUpdateStatus.setText(message);
             }
 
             @Override
             public void onError(String message) {
+                if (isFinishing() || isDestroyed()) return;
                 progressUpdate.setVisibility(View.GONE);
                 txtUpdateStatus.setText(message);
             }

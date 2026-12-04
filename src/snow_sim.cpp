@@ -72,26 +72,26 @@ void SnowSim::resize(int screenWidth, int screenHeight, int floorY) {
 }
 
 Snowflake SnowSim::makeFlake(bool atTop, const Config* cfg) {
+    (void)cfg;
     Snowflake f;
-    float sizeScale = cfg ? cfg->flakeSize : 1.0f;
     float r = randRange(0.0f, 1.0f);
     if (r < 0.35f) {
         f.layer = 0;
-        f.radius = randRange(1.2f, 2.0f) * sizeScale;
+        f.radius = randRange(1.2f, 2.0f);
         f.vy = randRange(38.0f, 60.0f);
         f.alpha = randRange(0.42f, 0.65f);
         f.swayAmp = randRange(8.0f, 16.0f);
         f.isCrystal = false;
     } else if (r < 0.78f) {
         f.layer = 1;
-        f.radius = randRange(2.0f, 3.2f) * sizeScale;
+        f.radius = randRange(2.0f, 3.2f);
         f.vy = randRange(58.0f, 90.0f);
         f.alpha = randRange(0.65f, 0.85f);
         f.swayAmp = randRange(12.0f, 24.0f);
         f.isCrystal = (randRange(0.0f, 1.0f) < 0.20f);
     } else {
         f.layer = 2;
-        f.radius = randRange(3.2f, 4.8f) * sizeScale;
+        f.radius = randRange(3.2f, 4.8f);
         f.vy = randRange(82.0f, 125.0f);
         f.alpha = randRange(0.80f, 0.96f);
         f.swayAmp = randRange(16.0f, 30.0f);
@@ -533,6 +533,7 @@ void SnowSim::step(float dt, const Config& cfg, const std::vector<WindowRect>& w
     const float swirlRadius = static_cast<float>(cfg.brushRadiusPx) * 1.6f;
     std::vector<Snowflake> nextFlakes;
     nextFlakes.reserve(flakes_.size());
+    int remainingNormal = normalCount + toSpawn;
 
     for (auto& f : flakes_) {
         float prevY = f.y;
@@ -620,9 +621,11 @@ void SnowSim::step(float dt, const Config& cfg, const std::vector<WindowRect>& w
 
         if (!landed && f.y <= static_cast<float>(screenHeight_) + 20.0f) {
             nextFlakes.push_back(f);
-        } else if (landed && !f.fromShake && static_cast<int>(nextFlakes.size()) < targetFlakes) {
+        } else if (landed && !f.fromShake && remainingNormal <= targetFlakes) {
             // Recycle normal flake at top
             nextFlakes.push_back(makeFlake(true, &cfg));
+        } else if (!f.fromShake) {
+            --remainingNormal;
         }
     }
 

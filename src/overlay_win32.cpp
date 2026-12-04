@@ -205,12 +205,6 @@ void drawCornerFrost(Gdiplus::Graphics& g, float cornerW, float cornerH, uint32_
     const float edgeSpanY = cornerH * 1.12f;
     const float rimThick = 18.0f;
     {
-        Gdiplus::LinearGradientBrush topRimBrush(
-            Gdiplus::PointF(0.0f, 0.0f),
-            Gdiplus::PointF(0.0f, rimThick),
-            Gdiplus::Color(clampByte(92.0f * intensity),
-                           tc.frostGlint.GetR(), tc.frostGlint.GetG(), tc.frostGlint.GetB()),
-            Gdiplus::Color(0, tc.frostPrimary.GetR(), tc.frostPrimary.GetG(), tc.frostPrimary.GetB()));
         const int segs = 12;
         const float segW = edgeSpanX / static_cast<float>(segs);
         for (int i = 0; i < segs; ++i) {
@@ -225,7 +219,6 @@ void drawCornerFrost(Gdiplus::Graphics& g, float cornerW, float cornerH, uint32_
             g.FillRectangle(&segBrush, static_cast<float>(i) * segW, 0.0f,
                             segW + 1.0f, rimThick * (0.4f + 0.6f * fade));
         }
-        (void)topRimBrush;
     }
     {
         const int segs = 12;
@@ -665,9 +658,11 @@ void drawSnowflakes(Gdiplus::Graphics& g, const SnowSim& sim, const Config& cfg,
         const BYTE a = clampByte(f.alpha * 255.0f);
         if (a < 4) continue;
 
-        if (f.isCrystal && f.radius >= 2.8f) {
+        const float rBase = std::clamp(f.radius * cfg.flakeSize, 0.6f, 16.0f);
+
+        if (f.isCrystal && rBase >= 2.8f) {
             const float angle = f.phase * 0.6f + timeSec * 0.45f;
-            const float r = f.radius * 1.35f;
+            const float r = rBase * 1.35f;
 
             Gdiplus::Pen crystalPen(
                 Gdiplus::Color(a, tc.crystalColor.GetR(), tc.crystalColor.GetG(), tc.crystalColor.GetB()),
@@ -697,7 +692,7 @@ void drawSnowflakes(Gdiplus::Graphics& g, const SnowSim& sim, const Config& cfg,
             }
         } else {
             // Soft outer halo
-            const float haloR = f.radius * 1.55f;
+            const float haloR = rBase * 1.55f;
             Gdiplus::SolidBrush haloBrush(Gdiplus::Color(
                 clampByte(static_cast<float>(a) * 0.32f),
                 tc.flakeHalo.GetR(), tc.flakeHalo.GetG(), tc.flakeHalo.GetB()));
@@ -706,13 +701,13 @@ void drawSnowflakes(Gdiplus::Graphics& g, const SnowSim& sim, const Config& cfg,
             // Inner flake
             Gdiplus::SolidBrush coreBrush(Gdiplus::Color(
                 a, tc.flakeCore.GetR(), tc.flakeCore.GetG(), tc.flakeCore.GetB()));
-            g.FillEllipse(&coreBrush, f.x - f.radius, f.y - f.radius, f.radius * 2.0f, f.radius * 2.0f);
+            g.FillEllipse(&coreBrush, f.x - rBase, f.y - rBase, rBase * 2.0f, rBase * 2.0f);
         }
 
         if (cfg.enableSparkles && f.sparkle > 0.72f) {
             const float glint = 0.5f + 0.5f * std::sin(timeSec * 6.0f + f.phase * 4.0f);
             if (glint > 0.65f) {
-                const float gl = f.radius * 1.4f;
+                const float gl = rBase * 1.4f;
                 Gdiplus::Pen glintPen(
                     Gdiplus::Color(clampByte(180.0f * glint),
                                    tc.sparkleColor.GetR(), tc.sparkleColor.GetG(), tc.sparkleColor.GetB()),

@@ -175,7 +175,8 @@ LRESULT CALLBACK ControllerWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lP
                     app->updater.startDownloadAsync(hwnd, res.manifest.latest);
                 }
             } else {
-                app->tray.setUpdateStatusText(L"Версия актуальна (v1.1.0)", false);
+                app->tray.setUpdateStatusText(
+                    std::wstring(L"Версия актуальна (v") + nyv::Win32Updater::kCurrentVersionName + L")", false);
                 MessageBoxW(parent, res.message.c_str(), L"New Year Vibe — Обновления",
                             MB_OK | MB_ICONINFORMATION | MB_TOPMOST);
             }

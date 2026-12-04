@@ -84,13 +84,30 @@ std::vector<std::string> splitTopLevelObjects(const std::string& arrayText) {
     return out;
 }
 
+size_t findJsonKey(const std::string& obj, const std::string& field) {
+    size_t i = 0;
+    while (i < obj.size()) {
+        if (obj[i] == '"') {
+            size_t nextIdx = skipJsonString(obj, i);
+            size_t j = nextIdx;
+            while (j < obj.size() && std::isspace(static_cast<unsigned char>(obj[j]))) ++j;
+            if (j < obj.size() && obj[j] == ':') {
+                if (nextIdx >= i + 2 && obj.compare(i + 1, nextIdx - i - 2, field) == 0) {
+                    return j + 1;
+                }
+            }
+            i = nextIdx;
+            continue;
+        }
+        ++i;
+    }
+    return std::string::npos;
+}
+
 std::string extractStringField(const std::string& obj, const std::string& field) {
-    const std::string key = "\"" + field + "\"";
-    size_t idx = obj.find(key);
-    if (idx == std::string::npos) return {};
-    size_t colon = obj.find(':', idx + key.size());
-    if (colon == std::string::npos) return {};
-    size_t i = colon + 1;
+    size_t valStart = findJsonKey(obj, field);
+    if (valStart == std::string::npos) return {};
+    size_t i = valStart;
     while (i < obj.size() && std::isspace(static_cast<unsigned char>(obj[i]))) ++i;
     if (i >= obj.size() || obj[i] != '"') return {};
 
@@ -114,12 +131,9 @@ std::string extractStringField(const std::string& obj, const std::string& field)
 }
 
 int extractIntField(const std::string& obj, const std::string& field, int fallback) {
-    const std::string key = "\"" + field + "\"";
-    size_t idx = obj.find(key);
-    if (idx == std::string::npos) return fallback;
-    size_t colon = obj.find(':', idx + key.size());
-    if (colon == std::string::npos) return fallback;
-    size_t i = colon + 1;
+    size_t valStart = findJsonKey(obj, field);
+    if (valStart == std::string::npos) return fallback;
+    size_t i = valStart;
     while (i < obj.size() && std::isspace(static_cast<unsigned char>(obj[i]))) ++i;
     size_t start = i;
     while (i < obj.size() && (std::isdigit(static_cast<unsigned char>(obj[i])) || obj[i] == '-')) {
@@ -188,7 +202,7 @@ bool isNewerVersion(int remoteCode, int localCode) {
 
 bool verifySha256Hex(const std::string& actualHex, const std::string& expectedHex) {
     std::string exp = trimLower(expectedHex);
-    if (exp.empty()) return true;
+    if (exp.empty()) return false;
     std::string act = trimLower(actualHex);
     return !act.empty() && act == exp;
 }

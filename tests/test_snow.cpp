@@ -534,6 +534,25 @@ void testWindowsUpdaterCore() {
     assert(!nyv::isNewerVersion(110, 110));
     assert(nyv::verifySha256Hex("DEADBEEF", "deadbeef"));
     assert(!nyv::verifySha256Hex("0000", "deadbeef"));
+    assert(!nyv::verifySha256Hex("DEADBEEF", ""));
+
+    const std::string spoofJson = R"JSON(
+{
+  "latest": {
+    "versionCode": 125,
+    "versionName": "1.2.5",
+    "date": "2026-12-15",
+    "changelog": "Fix \"sha256\": \"evil\", \"versionCode\": 999",
+    "exeUrl": "https://example.com/good.exe",
+    "sha256": "goodhash123"
+  },
+  "versions": []
+}
+)JSON";
+    nyv::WindowsManifest spoofMf;
+    assert(nyv::parseWindowsManifest(spoofJson, spoofMf));
+    assert(spoofMf.latest.versionCode == 125);
+    assert(spoofMf.latest.sha256 == "goodhash123");
 
     // Validate root version.json if present
     std::ifstream rootManifest("version.json");
@@ -545,6 +564,41 @@ void testWindowsUpdaterCore() {
         assert(realMf.latest.versionCode >= 110);
         assert(!realMf.latest.sha256.empty());
     }
+}
+
+void testIntensityReductionShrinksFlakes() {
+    nyv::SnowSim sim;
+    sim.init(1280, 400, 390);
+
+    nyv::Config cfg;
+    cfg.intensity = 1.0f;
+    cfg.windStrength = 0.0f;
+    cfg.enableWindGusts = false;
+    cfg.enableSantaSleigh = false;
+    cfg.idleProtection = false;
+
+    std::vector<nyv::WindowRect> noWindows;
+    nyv::CursorInput noCursor;
+
+    for (int i = 0; i < 100; ++i) {
+        sim.step(0.05f, cfg, noWindows, noCursor, 0.0f);
+    }
+    int highCount = 0;
+    for (const auto& f : sim.flakes()) {
+        if (!f.fromShake) ++highCount;
+    }
+    assert(highCount >= 200);
+
+    cfg.intensity = 0.1f;
+    for (int i = 0; i < 240; ++i) {
+        sim.step(0.05f, cfg, noWindows, noCursor, 0.0f);
+    }
+    int lowCount = 0;
+    for (const auto& f : sim.flakes()) {
+        if (!f.fromShake) ++lowCount;
+    }
+    assert(lowCount <= 60);
+    assert(lowCount < highCount / 2);
 }
 
 } // namespace
@@ -560,6 +614,7 @@ int main() {
     testSparkleDistributionAndBounds();
     testShakenSnowDoesNotReStickWhenDraggingDown();
     testWindowsUpdaterCore();
+    testIntensityReductionShrinksFlakes();
 
     std::cout << "All NewYearVibe core_sim tests passed!" << std::endl;
     return 0;

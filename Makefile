@@ -58,7 +58,7 @@ $(WIN_OBJ_DIR)/%.o: src/%.cpp
 	@mkdir -p $(dir $@)
 	$(CXX_WIN) $(CXXFLAGS_WIN) -MMD -MP -c $< -o $@
 
-$(RES_OBJ): src/resources.rc assets/app.ico assets/app.manifest
+$(RES_OBJ): src/resources.rc assets/app.ico assets/app.manifest assets/fireplace.wav
 	@mkdir -p $(dir $@)
 	$(WINDRES) -I. -Iassets -i $< -O coff -o $@
 

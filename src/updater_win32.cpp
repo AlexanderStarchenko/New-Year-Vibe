@@ -87,12 +87,28 @@ bool httpGetBytes(const std::wstring& host, INTERNET_PORT port, const std::wstri
                             &outStatus, &statusSize, WINHTTP_NO_HEADER_INDEX);
 
         if (outStatus >= 200 && outStatus < 300) {
+            constexpr size_t kMaxBytes = 64u * 1024u * 1024u;
             ok = true;
             DWORD avail = 0;
-            while (!cancelFlag.load() && WinHttpQueryDataAvailable(hRequest, &avail) && avail > 0) {
+            while (!cancelFlag.load()) {
+                if (!WinHttpQueryDataAvailable(hRequest, &avail)) {
+                    ok = false;
+                    break;
+                }
+                if (avail == 0) {
+                    break;
+                }
+                if (outData.size() + avail > kMaxBytes) {
+                    ok = false;
+                    break;
+                }
                 std::vector<unsigned char> chunk(avail);
                 DWORD readBytes = 0;
-                if (!WinHttpReadData(hRequest, chunk.data(), avail, &readBytes) || readBytes == 0) {
+                if (!WinHttpReadData(hRequest, chunk.data(), avail, &readBytes)) {
+                    ok = false;
+                    break;
+                }
+                if (readBytes == 0) {
                     break;
                 }
                 outData.insert(outData.end(), chunk.begin(), chunk.begin() + readBytes);
@@ -116,16 +132,23 @@ bool httpGetUrl(const std::string& urlUtf8, std::vector<unsigned char>& outData,
     uc.dwStructSize = sizeof(uc);
     wchar_t hostBuf[256] = {};
     wchar_t pathBuf[2048] = {};
+    wchar_t extraBuf[1024] = {};
     uc.lpszHostName = hostBuf;
     uc.dwHostNameLength = static_cast<DWORD>(std::size(hostBuf));
     uc.lpszUrlPath = pathBuf;
     uc.dwUrlPathLength = static_cast<DWORD>(std::size(pathBuf));
+    uc.lpszExtraInfo = extraBuf;
+    uc.dwExtraInfoLength = static_cast<DWORD>(std::size(extraBuf));
 
     if (!WinHttpCrackUrl(wurl.c_str(), 0, 0, &uc)) {
         return false;
     }
+    std::wstring fullPath = pathBuf;
+    if (uc.dwExtraInfoLength > 0 && extraBuf[0] != L'\0') {
+        fullPath += extraBuf;
+    }
     const bool useTls = (uc.nScheme == INTERNET_SCHEME_HTTPS);
-    return httpGetBytes(hostBuf, uc.nPort, pathBuf, useTls, outData, outStatus, cancelFlag);
+    return httpGetBytes(hostBuf, uc.nPort, fullPath, useTls, outData, outStatus, cancelFlag);
 }
 
 std::string computeSha256Hex(const std::vector<unsigned char>& data) {
@@ -363,19 +386,30 @@ bool Win32Updater::applyStagedUpdateAndRestart(const std::wstring& stagedExePath
         WideCharToMultiByte(CP_UTF8, 0, w.c_str(), static_cast<int>(w.size()), r.data(), n, nullptr, nullptr);
         return r;
     };
-    stagedUtf8 = toUtf8(stagedExePath);
-    targetUtf8 = toUtf8(targetExe);
+    auto escapePercent = [](const std::string& s) {
+        std::string out;
+        out.reserve(s.size() + 8);
+        for (char c : s) {
+            if (c == '%') out += "%%";
+            else out += c;
+        }
+        return out;
+    };
+    stagedUtf8 = escapePercent(toUtf8(stagedExePath));
+    targetUtf8 = escapePercent(toUtf8(targetExe));
 
     std::string cmdText =
         "@echo off\r\n"
         "chcp 65001 >nul\r\n"
-        "ping 127.0.0.1 -n 3 >nul\r\n"
-        "move /y \"" + stagedUtf8 + "\" \"" + targetUtf8 + "\" >nul 2>&1\r\n"
-        "if errorlevel 1 (\r\n"
-        "  ping 127.0.0.1 -n 3 >nul\r\n"
-        "  move /y \"" + stagedUtf8 + "\" \"" + targetUtf8 + "\" >nul 2>&1\r\n"
+        "set \"SRC=" + stagedUtf8 + "\"\r\n"
+        "set \"DST=" + targetUtf8 + "\"\r\n"
+        "for /L %%i in (1,1,10) do (\r\n"
+        "  ping 127.0.0.1 -n 2 >nul\r\n"
+        "  move /y \"%SRC%\" \"%DST%\" >nul 2>&1\r\n"
+        "  if not errorlevel 1 goto :run_new\r\n"
         ")\r\n"
-        "start \"\" \"" + targetUtf8 + "\"\r\n"
+        ":run_new\r\n"
+        "start \"\" \"%DST%\"\r\n"
         "del \"%~f0\" >nul 2>&1\r\n";
 
     std::vector<unsigned char> cmdBytes(cmdText.begin(), cmdText.end());

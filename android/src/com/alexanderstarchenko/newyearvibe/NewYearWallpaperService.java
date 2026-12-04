@@ -9,11 +9,15 @@ import android.hardware.Sensor;
 import android.hardware.SensorEvent;
 import android.hardware.SensorEventListener;
 import android.hardware.SensorManager;
+import android.hardware.display.DisplayManager;
 import android.os.Build;
 import android.os.PowerManager;
 import android.service.wallpaper.WallpaperService;
+import android.view.Display;
 import android.view.MotionEvent;
+import android.view.Surface;
 import android.view.SurfaceHolder;
+import android.view.WindowManager;
 
 import javax.microedition.khronos.egl.EGL10;
 import javax.microedition.khronos.egl.EGLConfig;
@@ -51,6 +55,7 @@ public final class NewYearWallpaperService extends WallpaperService {
         private volatile float tiltX = 0.0f;
         private volatile float tiltY = 0.0f;
         private volatile float homeOffsetX = 0.5f;
+        private volatile int displayRotation = Surface.ROTATION_0;
 
         private float prevTouchX = 0.0f;
         private float prevTouchY = 0.0f;
@@ -62,10 +67,32 @@ public final class NewYearWallpaperService extends WallpaperService {
         private PowerManager powerManager;
         private BroadcastReceiver powerReceiver;
 
+        @SuppressWarnings("deprecation")
+        private void updateDisplayRotation() {
+            try {
+                Display d = null;
+                DisplayManager dm = (DisplayManager) getSystemService(Context.DISPLAY_SERVICE);
+                if (dm != null) {
+                    d = dm.getDisplay(Display.DEFAULT_DISPLAY);
+                }
+                if (d == null) {
+                    WindowManager wm = (WindowManager) getSystemService(Context.WINDOW_SERVICE);
+                    if (wm != null) {
+                        d = wm.getDefaultDisplay();
+                    }
+                }
+                if (d != null) {
+                    displayRotation = d.getRotation();
+                }
+            } catch (Throwable ignored) {
+            }
+        }
+
         @Override
         public void onCreate(SurfaceHolder surfaceHolder) {
             super.onCreate(surfaceHolder);
             setTouchEventsEnabled(true);
+            updateDisplayRotation();
 
             SharedPreferences prefs = ConfigStore.prefs(NewYearWallpaperService.this);
             prefs.registerOnSharedPreferenceChangeListener(this);
@@ -110,6 +137,7 @@ public final class NewYearWallpaperService extends WallpaperService {
         @Override
         public void onSurfaceCreated(SurfaceHolder holder) {
             super.onSurfaceCreated(holder);
+            updateDisplayRotation();
             synchronized (lock) {
                 activeHolder = holder;
                 surfaceReady = true;
@@ -121,6 +149,7 @@ public final class NewYearWallpaperService extends WallpaperService {
         @Override
         public void onSurfaceChanged(SurfaceHolder holder, int format, int width, int height) {
             super.onSurfaceChanged(holder, format, width, height);
+            updateDisplayRotation();
             synchronized (lock) {
                 activeHolder = holder;
                 surfaceW = Math.max(1, width);
@@ -145,6 +174,7 @@ public final class NewYearWallpaperService extends WallpaperService {
         public void onVisibilityChanged(boolean visible) {
             this.visible = visible;
             if (visible) {
+                updateDisplayRotation();
                 SharedPreferences prefs = ConfigStore.prefs(NewYearWallpaperService.this);
                 AppConfig loaded = ConfigStore.load(NewYearWallpaperService.this);
                 cfg = loaded;
@@ -174,7 +204,9 @@ public final class NewYearWallpaperService extends WallpaperService {
         public void onOffsetsChanged(float xOffset, float yOffset, float xOffsetStep, float yOffsetStep,
                                      int xPixelOffset, int yPixelOffset) {
             homeOffsetX = xOffset;
-            sim.notifyActivity();
+            synchronized (lock) {
+                sim.notifyActivity();
+            }
         }
 
         @Override
@@ -241,10 +273,31 @@ public final class NewYearWallpaperService extends WallpaperService {
                 tiltY = 0.0f;
                 return;
             }
-            // Normalize gravity (~9.81 m/s^2) into gentle [-1..1] tilt values.
-            // In Android portrait sensor coordinates, tilting right gives event.values[0] < 0, so gx > 0.
-            float gx = Math.max(-1.0f, Math.min(1.0f, -event.values[0] / 7.5f));
-            float gy = Math.max(-1.0f, Math.min(1.0f, (event.values[1] - 4.5f) / 7.5f));
+            float ax = event.values[0];
+            float ay = event.values[1];
+            float rx;
+            float ry;
+            switch (displayRotation) {
+                case Surface.ROTATION_90:
+                    rx = ay;
+                    ry = ax;
+                    break;
+                case Surface.ROTATION_180:
+                    rx = ax;
+                    ry = -ay;
+                    break;
+                case Surface.ROTATION_270:
+                    rx = -ay;
+                    ry = -ax;
+                    break;
+                case Surface.ROTATION_0:
+                default:
+                    rx = -ax;
+                    ry = ay;
+                    break;
+            }
+            float gx = Math.max(-1.0f, Math.min(1.0f, rx / 7.5f));
+            float gy = Math.max(-1.0f, Math.min(1.0f, (ry - 4.5f) / 7.5f));
             tiltX = tiltX * 0.78f + gx * 0.22f;
             tiltY = tiltY * 0.78f + gy * 0.22f;
         }
@@ -433,6 +486,12 @@ public final class NewYearWallpaperService extends WallpaperService {
                             context = EGL10.EGL_NO_CONTEXT;
                             boundHolder = null;
                             contextInitialized = false;
+                            continue;
+                        } else if (err == 0x300D || err == 0x300B) { // EGL_BAD_SURFACE / EGL_BAD_NATIVE_WINDOW
+                            egl.eglMakeCurrent(display, EGL10.EGL_NO_SURFACE, EGL10.EGL_NO_SURFACE, EGL10.EGL_NO_CONTEXT);
+                            egl.eglDestroySurface(display, eglSurface);
+                            eglSurface = EGL10.EGL_NO_SURFACE;
+                            boundHolder = null;
                             continue;
                         }
                     }

@@ -149,6 +149,7 @@ void SoundEngine::ensureFireplaceLoaded() {
     const uint8_t* bytes = static_cast<const uint8_t*>(LockResource(mem));
     if (!bytes || totalSize <= 44) return;
 
+    fireplaceFmt_ = makePcmFormat();
     DWORD dataOffset = 0;
     DWORD dataSize = 0;
     DWORD pos = 12;
@@ -157,15 +158,37 @@ void SoundEngine::ensureFireplaceLoaded() {
                         | (static_cast<DWORD>(bytes[pos + 5]) << 8)
                         | (static_cast<DWORD>(bytes[pos + 6]) << 16)
                         | (static_cast<DWORD>(bytes[pos + 7]) << 24);
-        if (bytes[pos] == 'd' && bytes[pos + 1] == 'a'
+        DWORD avail = totalSize - (pos + 8);
+        DWORD safeSize = std::min(chunkSize, avail);
+        if (bytes[pos] == 'f' && bytes[pos + 1] == 'm'
+                && bytes[pos + 2] == 't' && bytes[pos + 3] == ' ' && safeSize >= 16) {
+            const uint8_t* fmt = bytes + pos + 8;
+            WORD tag = static_cast<WORD>(fmt[0] | (fmt[1] << 8));
+            WORD ch = static_cast<WORD>(fmt[2] | (fmt[3] << 8));
+            DWORD sr = static_cast<DWORD>(fmt[4])
+                     | (static_cast<DWORD>(fmt[5]) << 8)
+                     | (static_cast<DWORD>(fmt[6]) << 16)
+                     | (static_cast<DWORD>(fmt[7]) << 24);
+            WORD bps = static_cast<WORD>(fmt[14] | (fmt[15] << 8));
+            if (tag == WAVE_FORMAT_PCM && (ch == 1 || ch == 2)
+                    && sr >= 8000u && sr <= 48000u && (bps == 8 || bps == 16)) {
+                fireplaceFmt_ = {};
+                fireplaceFmt_.wFormatTag = WAVE_FORMAT_PCM;
+                fireplaceFmt_.nChannels = ch;
+                fireplaceFmt_.nSamplesPerSec = sr;
+                fireplaceFmt_.wBitsPerSample = bps;
+                fireplaceFmt_.nBlockAlign = static_cast<WORD>((ch * bps) / 8);
+                fireplaceFmt_.nAvgBytesPerSec = sr * fireplaceFmt_.nBlockAlign;
+                fireplaceFmt_.cbSize = 0;
+            }
+        } else if (bytes[pos] == 'd' && bytes[pos + 1] == 'a'
                 && bytes[pos + 2] == 't' && bytes[pos + 3] == 'a') {
             dataOffset = pos + 8;
-            dataSize = std::min(chunkSize, totalSize - dataOffset);
-            break;
+            dataSize = safeSize;
         }
-        DWORD step = 8 + chunkSize + (chunkSize & 1u);
-        if (step <= 8 || pos + step < pos) break;
-        pos += step;
+        DWORD padded = chunkSize + (chunkSize & 1u);
+        if (padded > avail || 8u + padded <= 8u) break;
+        pos += 8u + padded;
     }
     if (dataOffset == 0 || dataSize < 2) return;
 
@@ -229,8 +252,7 @@ void SoundEngine::update(bool fireplaceEnabled, bool paused, int volumePercent) 
     ensureFireplaceLoaded();
     if (fireplacePcm_.empty()) return;
 
-    WAVEFORMATEX wfx = makePcmFormat();
-    if (waveOutOpen(&fireplaceOut_, WAVE_MAPPER, &wfx, 0, 0, CALLBACK_NULL) != MMSYSERR_NOERROR) {
+    if (waveOutOpen(&fireplaceOut_, WAVE_MAPPER, &fireplaceFmt_, 0, 0, CALLBACK_NULL) != MMSYSERR_NOERROR) {
         fireplaceOut_ = nullptr;
         return;
     }

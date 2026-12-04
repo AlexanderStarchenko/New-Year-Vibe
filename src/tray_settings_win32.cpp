@@ -1,5 +1,6 @@
 #include "tray_settings_win32.hpp"
 #include "config.hpp"
+#include "updater_win32.hpp"
 
 #include <commctrl.h>
 #include <shellapi.h>
@@ -649,7 +650,8 @@ void TraySettingsWin32::createSettingsWindow() {
 
     y += 42;
     lblUpdateStatus_ = CreateWindowExW(
-        0, L"STATIC", L"Версия: v1.1.0",
+        0, L"STATIC",
+        (std::wstring(L"Версия: v") + nyv::Win32Updater::kCurrentVersionName).c_str(),
         WS_CHILD | WS_VISIBLE | SS_LEFT | SS_CENTERIMAGE,
         s(16), s(y), s(300), s(28),
         settingsHwnd_, nullptr, hInst_, nullptr);

@@ -284,6 +284,23 @@ public final class TestAndroidCore {
         check(hex.length() == 64, "sha256 hex length == 64");
         check(UpdateLogic.verifySha256(hex, hex.toUpperCase()), "sha256 case-insensitive verify");
         check(!UpdateLogic.verifySha256(hex, "0000"), "sha256 mismatch rejected");
+        check(!UpdateLogic.verifySha256(hex, ""), "empty expected sha256 rejected");
+        check(!UpdateLogic.verifySha256(hex, null), "null expected sha256 rejected");
+
+        String spoof = "{\n"
+                + "  \"latest\": {\n"
+                + "    \"versionCode\": 3,\n"
+                + "    \"versionName\": \"1.3.0\",\n"
+                + "    \"date\": \"2026-12-20\",\n"
+                + "    \"changelog\": \"Test \\\"sha256\\\": \\\"evil\\\", \\\"versionCode\\\": 999\",\n"
+                + "    \"apkUrl\": \"https://example.com/v3.apk\",\n"
+                + "    \"sha256\": \"goodsha3\"\n"
+                + "  },\n"
+                + "  \"versions\": []\n"
+                + "}\n";
+        UpdateLogic.ManifestInfo spoofInfo = UpdateLogic.parseManifest(spoof);
+        check(spoofInfo.latest != null && spoofInfo.latest.versionCode == 3, "spoofed changelog ignored for versionCode");
+        check("goodsha3".equals(spoofInfo.latest.sha256), "spoofed changelog ignored for sha256");
 
         if (Files.exists(Paths.get("android/version.json"))) {
             String realManifest = new String(Files.readAllBytes(Paths.get("android/version.json")), StandardCharsets.UTF_8);
@@ -314,10 +331,38 @@ public final class TestAndroidCore {
         }
     }
 
+    private static void testZeroBottomPileLetsFlakesPassBottom() {
+        SnowSim3D sim = new SnowSim3D();
+        AppConfig cfg = new AppConfig();
+        cfg.intensity = 0.70f;
+        cfg.maxBottomPileFrac = 0.0f;
+        cfg.enableWindGusts = false;
+        cfg.windStrength = 0.0f;
+        cfg.enable3dTilt = false;
+        cfg.enableSantaSleigh = false;
+        sim.resetSnow(cfg);
+
+        float[] verts = new float[SnowSim3D.MAX_FLAKES * SnowSim3D.FLOATS_PER_FLAKE];
+        boolean sawFlakeBelowScreen = false;
+        for (int i = 0; i < 240; i++) {
+            sim.step(1.0f / 30.0f, cfg, false, 0.0f, 0.0f, 0.5f);
+            int n = sim.fillVertexBuffer(verts, cfg);
+            for (int k = 0; k < n; k++) {
+                float ndcY = verts[k * SnowSim3D.FLOATS_PER_FLAKE + 1];
+                if (ndcY < -1.00f) {
+                    sawFlakeBelowScreen = true;
+                }
+            }
+        }
+        check(sim.getTotalPileVolume() == 0.0f, "zero maxBottomPileFrac keeps pile empty");
+        check(sawFlakeBelowScreen, "zero maxBottomPileFrac lets flakes pass below -1.0 NDC");
+    }
+
     public static void main(String[] args) throws Exception {
         testAppConfigDefaultsPresetsAndJson();
         testSnowSim3DPhysicsParallaxIdleAndTouch();
         testTiltSnowRolling();
+        testZeroBottomPileLetsFlakesPassBottom();
         testUpdateLogicManifestConfigStoreAndVersionAlignment();
         System.out.println("All NewYearVibe Android core tests passed!");
     }

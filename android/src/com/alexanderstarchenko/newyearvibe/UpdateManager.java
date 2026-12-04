@@ -126,10 +126,26 @@ public final class UpdateManager {
     }
 
     public static File backupCurrentApk(Context ctx) {
+        BackupOutcome outcome = backupCurrentApkInternal(ctx);
+        return outcome.localFile;
+    }
+
+    public static boolean backupCurrentApkToStorage(Context ctx) {
+        BackupOutcome outcome = backupCurrentApkInternal(ctx);
+        return outcome.localFile != null || outcome.exportedDownloads;
+    }
+
+    private static final class BackupOutcome {
+        File localFile;
+        boolean exportedDownloads;
+    }
+
+    private static BackupOutcome backupCurrentApkInternal(Context ctx) {
+        BackupOutcome outcome = new BackupOutcome();
         String sourcePath = ctx.getApplicationInfo().sourceDir;
-        if (sourcePath == null) return null;
+        if (sourcePath == null) return outcome;
         File srcFile = new File(sourcePath);
-        if (!srcFile.isFile()) return null;
+        if (!srcFile.isFile()) return outcome;
 
         String verName = getInstalledVersionName(ctx);
         int verCode = getInstalledVersionCode(ctx);
@@ -147,11 +163,12 @@ public final class UpdateManager {
                 outBackup = null;
             }
         }
+        outcome.localFile = outBackup;
 
         // 2. Also export to Downloads/NewYearVibe so it survives uninstall!
-        exportApkToDownloads(ctx, srcFile, "NewYearVibe-v" + verName + "-backup.apk");
+        outcome.exportedDownloads = exportApkToDownloads(ctx, srcFile, "NewYearVibe-v" + verName + "-backup.apk");
         ConfigStore.exportSettingsToDownloads(ctx, ConfigStore.load(ctx));
-        return outBackup;
+        return outcome;
     }
 
     public static List<LocalBackup> listLocalBackups(Context ctx) {
@@ -209,27 +226,35 @@ public final class UpdateManager {
     }
 
     public static void launchApkInstaller(Activity activity, File apkFile, ProgressCallback cb) {
+        if (activity == null || activity.isFinishing() || activity.isDestroyed()) return;
         if (Build.VERSION.SDK_INT >= 26 && !activity.getPackageManager().canRequestPackageInstalls()) {
             new AlertDialog.Builder(activity)
                     .setTitle("Разрешение на установку")
                     .setMessage("Чтобы обновить New Year Vibe поверх текущей версии, разрешите установку из этого источника в настройках Android, затем нажмите «Установить обновление» снова.")
                     .setPositiveButton("Открыть настройки", (d, w) -> {
-                        Intent intent = new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
-                                Uri.parse("package:" + activity.getPackageName()));
-                        activity.startActivity(intent);
+                        try {
+                            Intent intent = new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                                    Uri.parse("package:" + activity.getPackageName()));
+                            activity.startActivity(intent);
+                        } catch (Throwable ignored) {
+                        }
                     })
                     .setNegativeButton("Отмена", null)
                     .show();
-            cb.onComplete("Требуется разрешение на установку из этого источника.");
+            if (cb != null) cb.onComplete("Требуется разрешение на установку из этого источника.");
             return;
         }
 
-        Uri contentUri = ApkFileProvider.getUriForFile(activity, apkFile);
-        Intent install = new Intent(Intent.ACTION_VIEW);
-        install.setDataAndType(contentUri, "application/vnd.android.package-archive");
-        install.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
-        activity.startActivity(install);
-        cb.onComplete("Запущен установщик Android поверх текущей версии.");
+        try {
+            Uri contentUri = ApkFileProvider.getUriForFile(activity, apkFile);
+            Intent install = new Intent(Intent.ACTION_VIEW);
+            install.setDataAndType(contentUri, "application/vnd.android.package-archive");
+            install.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
+            activity.startActivity(install);
+            if (cb != null) cb.onComplete("Запущен установщик Android поверх текущей версии.");
+        } catch (Throwable t) {
+            if (cb != null) cb.onError("Не удалось открыть установщик: " + t.getMessage());
+        }
     }
 
     public static void prepareRollbackFromRemote(Activity activity, UpdateLogic.ReleaseEntry entry,
@@ -260,12 +285,24 @@ public final class UpdateManager {
                 }
 
                 boolean exported = exportApkToDownloads(activity, tempApk, dlName);
+                File localFallback = null;
+                if (!exported) {
+                    File backupsDir = activity.getExternalFilesDir("backups");
+                    if (backupsDir != null) {
+                        if (!backupsDir.exists()) backupsDir.mkdirs();
+                        localFallback = new File(backupsDir, dlName);
+                        copyFile(tempApk, localFallback);
+                    }
+                }
                 tempApk.delete();
 
+                final File savedFallback = localFallback;
                 MAIN.post(() -> {
                     cb.onProgress(100, "Версия подготовлена");
-                    showGuidedRollbackDialog(activity, "v" + entry.versionName, dlName, exported);
-                    cb.onComplete("Файл отката сохранён в Загрузки/NewYearVibe/" + dlName);
+                    showGuidedRollbackDialog(activity, "v" + entry.versionName, dlName, exported, savedFallback);
+                    cb.onComplete(exported
+                            ? ("Файл отката сохранён в Загрузки/NewYearVibe/" + dlName)
+                            : ("Файл отката сохранён: " + (savedFallback != null ? savedFallback.getAbsolutePath() : dlName)));
                 });
             } catch (Throwable t) {
                 MAIN.post(() -> cb.onError("Не удалось подготовить откат: " + t.getMessage()));
@@ -281,14 +318,18 @@ public final class UpdateManager {
         ConfigStore.exportSettingsToDownloads(activity, ConfigStore.load(activity));
         String dlName = backup.name;
         boolean exported = exportApkToDownloads(activity, backup.file, dlName);
-        showGuidedRollbackDialog(activity, backup.name, dlName, exported);
-        cb.onComplete("Копия сохранена в Загрузки/NewYearVibe/" + dlName);
+        showGuidedRollbackDialog(activity, backup.name, dlName, exported, backup.file);
+        cb.onComplete(exported
+                ? ("Копия сохранена в Загрузки/NewYearVibe/" + dlName)
+                : ("Копия сохранена в " + backup.file.getAbsolutePath()));
     }
 
-    private static void showGuidedRollbackDialog(Activity activity, String label, String fileName, boolean inDownloads) {
+    private static void showGuidedRollbackDialog(Activity activity, String label, String fileName,
+                                                 boolean inDownloads, File localFile) {
+        if (activity == null || activity.isFinishing() || activity.isDestroyed()) return;
         String location = inDownloads
                 ? "Загрузки/NewYearVibe/" + fileName
-                : "папка резервных копий приложения (" + fileName + ")";
+                : (localFile != null ? localFile.getAbsolutePath() : ("папка резервных копий приложения (" + fileName + ")"));
 
         new AlertDialog.Builder(activity)
                 .setTitle("Откат на версию " + label)
@@ -299,9 +340,12 @@ public final class UpdateManager {
                         "Нажмите «Удалить текущую версию», затем установите сохранённый APK из «Загрузок» и в нём нажмите «Восстановить настройки из Загрузок»."
                 )
                 .setPositiveButton("Удалить текущую версию", (d, w) -> {
-                    Intent uninstall = new Intent(Intent.ACTION_DELETE,
-                            Uri.parse("package:" + activity.getPackageName()));
-                    activity.startActivity(uninstall);
+                    try {
+                        Intent uninstall = new Intent(Intent.ACTION_DELETE,
+                                Uri.parse("package:" + activity.getPackageName()));
+                        activity.startActivity(uninstall);
+                    } catch (Throwable ignored) {
+                    }
                 })
                 .setNegativeButton("Закрыть", null)
                 .show();

@@ -4,7 +4,7 @@
     "versionName": "1.1.0",
     "date": "2026-12-04",
     "apkUrl": "https://raw.githubusercontent.com/AlexanderStarchenko/New-Year-Vibe/main/NewYearVibe.apk",
-    "sha256": "348a93cbc699c4128739fedd6b6f80f67ef7ad24c3291c0e27e8e068e4c91c2a",
+    "sha256": "a183be6b6fb98861e7f5cf12231501b8051c1d8c1791fb95d1babbf076a1da69",
     "changelog": "3D живые обои для Android: объёмный снегопад, параллакс, тонкая интерактивная прослойка снега с перекатыванием от наклона, живой треск костра (AudioTrack) и звон бубенчиков."
   },
   "versions": [
@@ -13,7 +13,7 @@
       "versionName": "1.1.0",
       "date": "2026-12-04",
       "apkUrl": "https://raw.githubusercontent.com/AlexanderStarchenko/New-Year-Vibe/main/NewYearVibe.apk",
-      "sha256": "348a93cbc699c4128739fedd6b6f80f67ef7ad24c3291c0e27e8e068e4c91c2a",
+      "sha256": "a183be6b6fb98861e7f5cf12231501b8051c1d8c1791fb95d1babbf076a1da69",
       "changelog": "3D живые обои для Android: тонкая прослойка снега, живой треск костра (AudioTrack) и звон бубенчиков."
     }
   ]

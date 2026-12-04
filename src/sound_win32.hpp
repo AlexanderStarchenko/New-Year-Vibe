@@ -40,6 +40,7 @@ private:
     static DWORD toWaveOutVolume(int volumePercent);
 
     std::vector<int16_t> fireplacePcm_;
+    WAVEFORMATEX fireplaceFmt_ = {};
     std::vector<int16_t> bellsPcm_;
 
     HWAVEOUT fireplaceOut_ = nullptr;

@@ -50,7 +50,7 @@ public final class UpdateLogic {
 
     public static boolean verifySha256(String actualHex, String expectedHex) {
         if (expectedHex == null || expectedHex.trim().isEmpty()) {
-            return true;
+            return false;
         }
         if (actualHex == null) return false;
         return actualHex.trim().equalsIgnoreCase(expectedHex.trim());
@@ -174,13 +174,33 @@ public final class UpdateLogic {
         return len;
     }
 
+    private static int findJsonKey(String obj, String field) {
+        int len = obj.length();
+        int i = 0;
+        while (i < len) {
+            char c = obj.charAt(i);
+            if (c == '"') {
+                int nextIdx = skipJsonString(obj, i);
+                int j = nextIdx;
+                while (j < len && Character.isWhitespace(obj.charAt(j))) j++;
+                if (j < len && obj.charAt(j) == ':') {
+                    String inner = obj.substring(i + 1, Math.max(i + 1, nextIdx - 1));
+                    if (field.equals(inner)) {
+                        return j + 1;
+                    }
+                }
+                i = nextIdx;
+                continue;
+            }
+            i++;
+        }
+        return -1;
+    }
+
     private static String extractStringField(String obj, String field) {
-        String key = "\"" + field + "\"";
-        int idx = obj.indexOf(key);
-        if (idx < 0) return "";
-        int colon = obj.indexOf(':', idx + key.length());
-        if (colon < 0) return "";
-        int i = colon + 1;
+        int valStart = findJsonKey(obj, field);
+        if (valStart < 0) return "";
+        int i = valStart;
         while (i < obj.length() && Character.isWhitespace(obj.charAt(i))) i++;
         if (i >= obj.length() || obj.charAt(i) != '"') return "";
 
@@ -204,12 +224,9 @@ public final class UpdateLogic {
     }
 
     private static int extractIntField(String obj, String field, int fallback) {
-        String key = "\"" + field + "\"";
-        int idx = obj.indexOf(key);
-        if (idx < 0) return fallback;
-        int colon = obj.indexOf(':', idx + key.length());
-        if (colon < 0) return fallback;
-        int i = colon + 1;
+        int valStart = findJsonKey(obj, field);
+        if (valStart < 0) return fallback;
+        int i = valStart;
         while (i < obj.length() && Character.isWhitespace(obj.charAt(i))) i++;
         int start = i;
         while (i < obj.length() && (Character.isDigit(obj.charAt(i)) || obj.charAt(i) == '-')) i++;

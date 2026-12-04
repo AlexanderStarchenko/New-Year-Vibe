@@ -13,14 +13,28 @@ public final class NewYearRenderer3D {
     private float dpiScale = 2.5f;
     private float maxPointSize = 64.0f;
 
-    // Shader programs
+    // Shader programs & cached attribute/uniform locations
     private int progSky = 0;
+    private int aSkyPos = -1, uSkyTime = -1, uSkyTheme = -1, uSkyCam = -1, uSkyAspect = -1;
+
     private int progMtn = 0;
+    private int aMtnPosShade = -1, uMtnOffset = -1, uMtnTopColor = -1, uMtnBotColor = -1;
+
     private int progPile = 0;
+    private int aPilePosGrad = -1, uPileTheme = -1, uPileTime = -1, uPileSparkles = -1;
+
     private int progSnow = 0;
+    private int aSnowPosDepth = -1, aSnowProps = -1, aSnowPhase = -1;
+    private int uSnowTime = -1, uSnowDpiScale = -1, uSnowMaxPointSize = -1, uSnowTheme = -1, uSnowEnableSparkles = -1;
+
     private int progFlat = 0;
+    private int aFlatPos = -1, aFlatColor = -1, uFlatOffset = -1;
+
     private int progBulb = 0;
+    private int aBulbPos = -1, aBulbColor = -1, uBulbOffset = -1, uBulbPointSize = -1;
+
     private int progFrost = 0;
+    private int aFrostPos = -1, uFrostIntensity = -1, uFrostTheme = -1, uFrostAspect = -1;
 
     // Pre-allocated buffers (zero per-frame allocations)
     private final FloatBuffer quadBuf;
@@ -174,12 +188,79 @@ public final class NewYearRenderer3D {
         GLES20.glDisable(GLES20.GL_DEPTH_TEST);
 
         progSky = createProgram(VS_QUAD, FS_SKY);
+        if (progSky != 0) {
+            aSkyPos = GLES20.glGetAttribLocation(progSky, "aPos");
+            uSkyTime = GLES20.glGetUniformLocation(progSky, "uTime");
+            uSkyTheme = GLES20.glGetUniformLocation(progSky, "uTheme");
+            uSkyCam = GLES20.glGetUniformLocation(progSky, "uCam");
+            uSkyAspect = GLES20.glGetUniformLocation(progSky, "uAspect");
+        } else {
+            aSkyPos = uSkyTime = uSkyTheme = uSkyCam = uSkyAspect = -1;
+        }
+
         progMtn = createProgram(VS_MTN, FS_MTN);
+        if (progMtn != 0) {
+            aMtnPosShade = GLES20.glGetAttribLocation(progMtn, "aPosShade");
+            uMtnOffset = GLES20.glGetUniformLocation(progMtn, "uOffset");
+            uMtnTopColor = GLES20.glGetUniformLocation(progMtn, "uTopColor");
+            uMtnBotColor = GLES20.glGetUniformLocation(progMtn, "uBotColor");
+        } else {
+            aMtnPosShade = uMtnOffset = uMtnTopColor = uMtnBotColor = -1;
+        }
+
         progPile = createProgram(VS_PILE, FS_PILE);
+        if (progPile != 0) {
+            aPilePosGrad = GLES20.glGetAttribLocation(progPile, "aPosGrad");
+            uPileTheme = GLES20.glGetUniformLocation(progPile, "uTheme");
+            uPileTime = GLES20.glGetUniformLocation(progPile, "uTime");
+            uPileSparkles = GLES20.glGetUniformLocation(progPile, "uSparkles");
+        } else {
+            aPilePosGrad = uPileTheme = uPileTime = uPileSparkles = -1;
+        }
+
         progSnow = createProgram(VS_SNOW, FS_SNOW);
+        if (progSnow != 0) {
+            aSnowPosDepth = GLES20.glGetAttribLocation(progSnow, "aPosDepth");
+            aSnowProps = GLES20.glGetAttribLocation(progSnow, "aProps");
+            aSnowPhase = GLES20.glGetAttribLocation(progSnow, "aPhase");
+            uSnowTime = GLES20.glGetUniformLocation(progSnow, "uTime");
+            uSnowDpiScale = GLES20.glGetUniformLocation(progSnow, "uDpiScale");
+            uSnowMaxPointSize = GLES20.glGetUniformLocation(progSnow, "uMaxPointSize");
+            uSnowTheme = GLES20.glGetUniformLocation(progSnow, "uTheme");
+            uSnowEnableSparkles = GLES20.glGetUniformLocation(progSnow, "uEnableSparkles");
+        } else {
+            aSnowPosDepth = aSnowProps = aSnowPhase = -1;
+            uSnowTime = uSnowDpiScale = uSnowMaxPointSize = uSnowTheme = uSnowEnableSparkles = -1;
+        }
+
         progFlat = createProgram(VS_FLAT, FS_FLAT);
+        if (progFlat != 0) {
+            aFlatPos = GLES20.glGetAttribLocation(progFlat, "aPos");
+            aFlatColor = GLES20.glGetAttribLocation(progFlat, "aColor");
+            uFlatOffset = GLES20.glGetUniformLocation(progFlat, "uOffset");
+        } else {
+            aFlatPos = aFlatColor = uFlatOffset = -1;
+        }
+
         progBulb = createProgram(VS_FLAT, FS_BULB);
+        if (progBulb != 0) {
+            aBulbPos = GLES20.glGetAttribLocation(progBulb, "aPos");
+            aBulbColor = GLES20.glGetAttribLocation(progBulb, "aColor");
+            uBulbOffset = GLES20.glGetUniformLocation(progBulb, "uOffset");
+            uBulbPointSize = GLES20.glGetUniformLocation(progBulb, "uPointSize");
+        } else {
+            aBulbPos = aBulbColor = uBulbOffset = uBulbPointSize = -1;
+        }
+
         progFrost = createProgram(VS_QUAD, FS_FROST);
+        if (progFrost != 0) {
+            aFrostPos = GLES20.glGetAttribLocation(progFrost, "aPos");
+            uFrostIntensity = GLES20.glGetUniformLocation(progFrost, "uFrostIntensity");
+            uFrostTheme = GLES20.glGetUniformLocation(progFrost, "uTheme");
+            uFrostAspect = GLES20.glGetUniformLocation(progFrost, "uAspect");
+        } else {
+            aFrostPos = uFrostIntensity = uFrostTheme = uFrostAspect = -1;
+        }
     }
 
     public void onSurfaceChanged(int w, int h, float density) {
@@ -191,7 +272,7 @@ public final class NewYearRenderer3D {
     }
 
     public void render(SnowSim3D sim, AppConfig cfg) {
-        if (progSky == 0 || sim == null || cfg == null) return;
+        if (sim == null || cfg == null) return;
 
         final float time = sim.getTimeSec();
         final float camX = sim.getCamX();
@@ -202,54 +283,53 @@ public final class NewYearRenderer3D {
         GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT);
 
         // 1. Sky + Stars + Aurora
-        GLES20.glUseProgram(progSky);
-        int skyPos = setQuadAttrib(progSky, "aPos");
-        GLES20.glUniform1f(GLES20.glGetUniformLocation(progSky, "uTime"), time);
-        GLES20.glUniform1f(GLES20.glGetUniformLocation(progSky, "uTheme"), (float) theme);
-        GLES20.glUniform2f(GLES20.glGetUniformLocation(progSky, "uCam"), camX, camY);
-        GLES20.glUniform1f(GLES20.glGetUniformLocation(progSky, "uAspect"), aspect);
-        GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4);
-        GLES20.glDisableVertexAttribArray(skyPos);
+        if (progSky != 0 && aSkyPos >= 0) {
+            GLES20.glUseProgram(progSky);
+            int skyPos = setQuadAttrib(aSkyPos);
+            GLES20.glUniform1f(uSkyTime, time);
+            GLES20.glUniform1f(uSkyTheme, (float) theme);
+            GLES20.glUniform2f(uSkyCam, camX, camY);
+            GLES20.glUniform1f(uSkyAspect, aspect);
+            GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4);
+            GLES20.glDisableVertexAttribArray(skyPos);
+        }
 
         // 2. 3D Parallax Mountains & Pine Forest
-        if (cfg.enableMountains) {
+        if (cfg.enableMountains && progMtn != 0 && aMtnPosShade >= 0) {
             GLES20.glUseProgram(progMtn);
-            int uOff = GLES20.glGetUniformLocation(progMtn, "uOffset");
-            int uTop = GLES20.glGetUniformLocation(progMtn, "uTopColor");
-            int uBot = GLES20.glGetUniformLocation(progMtn, "uBotColor");
 
             // Back ridge
             if (theme == 1) {
-                GLES20.glUniform3f(uTop, 0.16f, 0.34f, 0.42f);
-                GLES20.glUniform3f(uBot, 0.04f, 0.12f, 0.18f);
+                GLES20.glUniform3f(uMtnTopColor, 0.16f, 0.34f, 0.42f);
+                GLES20.glUniform3f(uMtnBotColor, 0.04f, 0.12f, 0.18f);
             } else if (theme == 2) {
-                GLES20.glUniform3f(uTop, 0.34f, 0.28f, 0.32f);
-                GLES20.glUniform3f(uBot, 0.12f, 0.08f, 0.14f);
+                GLES20.glUniform3f(uMtnTopColor, 0.34f, 0.28f, 0.32f);
+                GLES20.glUniform3f(uMtnBotColor, 0.12f, 0.08f, 0.14f);
             } else {
-                GLES20.glUniform3f(uTop, 0.24f, 0.36f, 0.56f);
-                GLES20.glUniform3f(uBot, 0.07f, 0.13f, 0.25f);
+                GLES20.glUniform3f(uMtnTopColor, 0.24f, 0.36f, 0.56f);
+                GLES20.glUniform3f(uMtnBotColor, 0.07f, 0.13f, 0.25f);
             }
-            GLES20.glUniform2f(uOff, -camX * 0.18f, -camY * 0.08f);
+            GLES20.glUniform2f(uMtnOffset, -camX * 0.18f, -camY * 0.08f);
             drawMtnBuffer(mtnBackBuf, mtnBackVerts, GLES20.GL_TRIANGLE_STRIP);
 
             // Front ridge
             if (theme == 1) {
-                GLES20.glUniform3f(uTop, 0.11f, 0.26f, 0.32f);
-                GLES20.glUniform3f(uBot, 0.02f, 0.07f, 0.11f);
+                GLES20.glUniform3f(uMtnTopColor, 0.11f, 0.26f, 0.32f);
+                GLES20.glUniform3f(uMtnBotColor, 0.02f, 0.07f, 0.11f);
             } else if (theme == 2) {
-                GLES20.glUniform3f(uTop, 0.24f, 0.19f, 0.22f);
-                GLES20.glUniform3f(uBot, 0.07f, 0.04f, 0.08f);
+                GLES20.glUniform3f(uMtnTopColor, 0.24f, 0.19f, 0.22f);
+                GLES20.glUniform3f(uMtnBotColor, 0.07f, 0.04f, 0.08f);
             } else {
-                GLES20.glUniform3f(uTop, 0.15f, 0.25f, 0.42f);
-                GLES20.glUniform3f(uBot, 0.04f, 0.08f, 0.17f);
+                GLES20.glUniform3f(uMtnTopColor, 0.15f, 0.25f, 0.42f);
+                GLES20.glUniform3f(uMtnBotColor, 0.04f, 0.08f, 0.17f);
             }
-            GLES20.glUniform2f(uOff, -camX * 0.36f, -camY * 0.14f);
+            GLES20.glUniform2f(uMtnOffset, -camX * 0.36f, -camY * 0.14f);
             drawMtnBuffer(mtnFrontBuf, mtnFrontVerts, GLES20.GL_TRIANGLE_STRIP);
 
             // Pine silhouettes
-            GLES20.glUniform3f(uTop, 0.12f, 0.24f, 0.26f);
-            GLES20.glUniform3f(uBot, 0.02f, 0.06f, 0.10f);
-            GLES20.glUniform2f(uOff, -camX * 0.55f, -camY * 0.18f);
+            GLES20.glUniform3f(uMtnTopColor, 0.12f, 0.24f, 0.26f);
+            GLES20.glUniform3f(uMtnBotColor, 0.02f, 0.06f, 0.10f);
+            GLES20.glUniform2f(uMtnOffset, -camX * 0.55f, -camY * 0.18f);
             drawMtnBuffer(pineBuf, pineVerts, GLES20.GL_TRIANGLES);
         }
 
@@ -259,45 +339,43 @@ public final class NewYearRenderer3D {
         }
 
         // 4. Bottom Snow Pile
-        drawBottomPile(sim, cfg, time, theme);
+        if (progPile != 0 && aPilePosGrad >= 0) {
+            drawBottomPile(sim, cfg, time, theme);
+        }
 
         // 5. 3D Volumetric Snowflakes (1 draw call)
         int flakeCount = sim.fillVertexBuffer(snowScratch, cfg);
-        if (flakeCount > 0) {
+        if (flakeCount > 0 && progSnow != 0 && aSnowPosDepth >= 0 && aSnowProps >= 0 && aSnowPhase >= 0) {
             snowBuf.clear();
             snowBuf.put(snowScratch, 0, flakeCount * SnowSim3D.FLOATS_PER_FLAKE);
             snowBuf.position(0);
 
             GLES20.glUseProgram(progSnow);
             int stride = SnowSim3D.FLOATS_PER_FLAKE * 4;
-            int aPosDepth = GLES20.glGetAttribLocation(progSnow, "aPosDepth");
-            int aProps = GLES20.glGetAttribLocation(progSnow, "aProps");
-            int aPhase = GLES20.glGetAttribLocation(progSnow, "aPhase");
 
-            GLES20.glEnableVertexAttribArray(aPosDepth);
+            GLES20.glEnableVertexAttribArray(aSnowPosDepth);
             snowBuf.position(0);
-            GLES20.glVertexAttribPointer(aPosDepth, 3, GLES20.GL_FLOAT, false, stride, snowBuf);
+            GLES20.glVertexAttribPointer(aSnowPosDepth, 3, GLES20.GL_FLOAT, false, stride, snowBuf);
 
-            GLES20.glEnableVertexAttribArray(aProps);
+            GLES20.glEnableVertexAttribArray(aSnowProps);
             snowBuf.position(3);
-            GLES20.glVertexAttribPointer(aProps, 4, GLES20.GL_FLOAT, false, stride, snowBuf);
+            GLES20.glVertexAttribPointer(aSnowProps, 4, GLES20.GL_FLOAT, false, stride, snowBuf);
 
-            GLES20.glEnableVertexAttribArray(aPhase);
+            GLES20.glEnableVertexAttribArray(aSnowPhase);
             snowBuf.position(7);
-            GLES20.glVertexAttribPointer(aPhase, 1, GLES20.GL_FLOAT, false, stride, snowBuf);
+            GLES20.glVertexAttribPointer(aSnowPhase, 1, GLES20.GL_FLOAT, false, stride, snowBuf);
 
-            GLES20.glUniform1f(GLES20.glGetUniformLocation(progSnow, "uTime"), time);
-            GLES20.glUniform1f(GLES20.glGetUniformLocation(progSnow, "uDpiScale"), dpiScale);
-            GLES20.glUniform1f(GLES20.glGetUniformLocation(progSnow, "uMaxPointSize"), maxPointSize);
-            GLES20.glUniform1f(GLES20.glGetUniformLocation(progSnow, "uTheme"), (float) theme);
-            GLES20.glUniform1f(GLES20.glGetUniformLocation(progSnow, "uEnableSparkles"),
-                    cfg.enableSparkles ? 1.0f : 0.0f);
+            GLES20.glUniform1f(uSnowTime, time);
+            GLES20.glUniform1f(uSnowDpiScale, dpiScale);
+            GLES20.glUniform1f(uSnowMaxPointSize, maxPointSize);
+            GLES20.glUniform1f(uSnowTheme, (float) theme);
+            GLES20.glUniform1f(uSnowEnableSparkles, cfg.enableSparkles ? 1.0f : 0.0f);
 
             GLES20.glDrawArrays(GLES20.GL_POINTS, 0, flakeCount);
 
-            GLES20.glDisableVertexAttribArray(aPosDepth);
-            GLES20.glDisableVertexAttribArray(aProps);
-            GLES20.glDisableVertexAttribArray(aPhase);
+            GLES20.glDisableVertexAttribArray(aSnowPosDepth);
+            GLES20.glDisableVertexAttribArray(aSnowProps);
+            GLES20.glDisableVertexAttribArray(aSnowPhase);
         }
 
         // 6. Top Festive Garland (below status bar)
@@ -306,24 +384,24 @@ public final class NewYearRenderer3D {
         }
 
         // 7. Strong Procedural Corner Frost
-        if (cfg.enableFrostCorners && cfg.frostIntensity > 0.01f) {
+        if (cfg.enableFrostCorners && cfg.frostIntensity > 0.01f && progFrost != 0 && aFrostPos >= 0) {
             GLES20.glUseProgram(progFrost);
-            int frostPos = setQuadAttrib(progFrost, "aPos");
-            GLES20.glUniform1f(GLES20.glGetUniformLocation(progFrost, "uFrostIntensity"), cfg.frostIntensity);
-            GLES20.glUniform1f(GLES20.glGetUniformLocation(progFrost, "uTheme"), (float) theme);
-            GLES20.glUniform1f(GLES20.glGetUniformLocation(progFrost, "uAspect"), aspect);
+            int frostPos = setQuadAttrib(aFrostPos);
+            GLES20.glUniform1f(uFrostIntensity, cfg.frostIntensity);
+            GLES20.glUniform1f(uFrostTheme, (float) theme);
+            GLES20.glUniform1f(uFrostAspect, aspect);
             GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4);
             GLES20.glDisableVertexAttribArray(frostPos);
         }
     }
 
     private void drawMtnBuffer(FloatBuffer buf, int vertCount, int mode) {
-        int aPos = GLES20.glGetAttribLocation(progMtn, "aPosShade");
-        GLES20.glEnableVertexAttribArray(aPos);
+        if (aMtnPosShade < 0) return;
+        GLES20.glEnableVertexAttribArray(aMtnPosShade);
         buf.position(0);
-        GLES20.glVertexAttribPointer(aPos, 3, GLES20.GL_FLOAT, false, 12, buf);
+        GLES20.glVertexAttribPointer(aMtnPosShade, 3, GLES20.GL_FLOAT, false, 12, buf);
         GLES20.glDrawArrays(mode, 0, vertCount);
-        GLES20.glDisableVertexAttribArray(aPos);
+        GLES20.glDisableVertexAttribArray(aMtnPosShade);
     }
 
     private void drawBottomPile(SnowSim3D sim, AppConfig cfg, float time, int theme) {
@@ -342,37 +420,38 @@ public final class NewYearRenderer3D {
         pileBuf.position(0);
 
         GLES20.glUseProgram(progPile);
-        int aPos = GLES20.glGetAttribLocation(progPile, "aPosGrad");
-        GLES20.glEnableVertexAttribArray(aPos);
-        GLES20.glVertexAttribPointer(aPos, 3, GLES20.GL_FLOAT, false, 12, pileBuf);
+        GLES20.glEnableVertexAttribArray(aPilePosGrad);
+        GLES20.glVertexAttribPointer(aPilePosGrad, 3, GLES20.GL_FLOAT, false, 12, pileBuf);
 
-        GLES20.glUniform1f(GLES20.glGetUniformLocation(progPile, "uTheme"), (float) theme);
-        GLES20.glUniform1f(GLES20.glGetUniformLocation(progPile, "uTime"), time);
-        GLES20.glUniform1f(GLES20.glGetUniformLocation(progPile, "uSparkles"),
-                cfg.enableSparkles ? 1.0f : 0.0f);
+        GLES20.glUniform1f(uPileTheme, (float) theme);
+        GLES20.glUniform1f(uPileTime, time);
+        GLES20.glUniform1f(uPileSparkles, cfg.enableSparkles ? 1.0f : 0.0f);
 
         GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, SnowSim3D.PILE_BINS * 2);
-        GLES20.glDisableVertexAttribArray(aPos);
+        GLES20.glDisableVertexAttribArray(aPilePosGrad);
     }
 
     private void drawTopGarland(float time, int theme, float camX, float camY) {
         float offsetX = -camX * 0.32f;
         float offsetY = -camY * 0.06f;
-        GLES20.glUseProgram(progFlat);
-        GLES20.glUniform2f(GLES20.glGetUniformLocation(progFlat, "uOffset"), offsetX, offsetY);
 
-        int aPos = GLES20.glGetAttribLocation(progFlat, "aPos");
-        int aCol = GLES20.glGetAttribLocation(progFlat, "aColor");
-        GLES20.glEnableVertexAttribArray(aPos);
-        GLES20.glEnableVertexAttribArray(aCol);
-        garlandWireBuf.position(0);
-        GLES20.glVertexAttribPointer(aPos, 2, GLES20.GL_FLOAT, false, 24, garlandWireBuf);
-        garlandWireBuf.position(2);
-        GLES20.glVertexAttribPointer(aCol, 4, GLES20.GL_FLOAT, false, 24, garlandWireBuf);
-        GLES20.glLineWidth(Math.max(2.0f, dpiScale * 1.4f));
-        GLES20.glDrawArrays(GLES20.GL_LINE_STRIP, 0, garlandWireVerts);
-        GLES20.glDisableVertexAttribArray(aPos);
-        GLES20.glDisableVertexAttribArray(aCol);
+        if (progFlat != 0 && aFlatPos >= 0 && aFlatColor >= 0) {
+            GLES20.glUseProgram(progFlat);
+            GLES20.glUniform2f(uFlatOffset, offsetX, offsetY);
+
+            GLES20.glEnableVertexAttribArray(aFlatPos);
+            GLES20.glEnableVertexAttribArray(aFlatColor);
+            garlandWireBuf.position(0);
+            GLES20.glVertexAttribPointer(aFlatPos, 2, GLES20.GL_FLOAT, false, 24, garlandWireBuf);
+            garlandWireBuf.position(2);
+            GLES20.glVertexAttribPointer(aFlatColor, 4, GLES20.GL_FLOAT, false, 24, garlandWireBuf);
+            GLES20.glLineWidth(Math.max(2.0f, dpiScale * 1.4f));
+            GLES20.glDrawArrays(GLES20.GL_LINE_STRIP, 0, garlandWireVerts);
+            GLES20.glDisableVertexAttribArray(aFlatPos);
+            GLES20.glDisableVertexAttribArray(aFlatColor);
+        }
+
+        if (progBulb == 0 || aBulbPos < 0 || aBulbColor < 0) return;
 
         // Bulbs
         int bi = 0;
@@ -406,21 +485,18 @@ public final class NewYearRenderer3D {
         garlandBulbBuf.position(0);
 
         GLES20.glUseProgram(progBulb);
-        GLES20.glUniform2f(GLES20.glGetUniformLocation(progBulb, "uOffset"), offsetX, offsetY);
-        GLES20.glUniform1f(GLES20.glGetUniformLocation(progBulb, "uPointSize"),
-                Math.min(maxPointSize, 16.0f * dpiScale));
+        GLES20.glUniform2f(uBulbOffset, offsetX, offsetY);
+        GLES20.glUniform1f(uBulbPointSize, Math.min(maxPointSize, 16.0f * dpiScale));
 
-        int baPos = GLES20.glGetAttribLocation(progBulb, "aPos");
-        int baCol = GLES20.glGetAttribLocation(progBulb, "aColor");
-        GLES20.glEnableVertexAttribArray(baPos);
-        GLES20.glEnableVertexAttribArray(baCol);
+        GLES20.glEnableVertexAttribArray(aBulbPos);
+        GLES20.glEnableVertexAttribArray(aBulbColor);
         garlandBulbBuf.position(0);
-        GLES20.glVertexAttribPointer(baPos, 2, GLES20.GL_FLOAT, false, 24, garlandBulbBuf);
+        GLES20.glVertexAttribPointer(aBulbPos, 2, GLES20.GL_FLOAT, false, 24, garlandBulbBuf);
         garlandBulbBuf.position(2);
-        GLES20.glVertexAttribPointer(baCol, 4, GLES20.GL_FLOAT, false, 24, garlandBulbBuf);
+        GLES20.glVertexAttribPointer(aBulbColor, 4, GLES20.GL_FLOAT, false, 24, garlandBulbBuf);
         GLES20.glDrawArrays(GLES20.GL_POINTS, 0, garlandBulbVerts);
-        GLES20.glDisableVertexAttribArray(baPos);
-        GLES20.glDisableVertexAttribArray(baCol);
+        GLES20.glDisableVertexAttribArray(aBulbPos);
+        GLES20.glDisableVertexAttribArray(aBulbColor);
     }
 
     private void drawSanta(SnowSim3D sim, float time, float camX, float camY) {
@@ -432,33 +508,34 @@ public final class NewYearRenderer3D {
         float scY = 0.0022f;
 
         // Stardust trail
-        GLES20.glUseProgram(progBulb);
-        GLES20.glUniform2f(GLES20.glGetUniformLocation(progBulb, "uOffset"), 0.0f, 0.0f);
-        GLES20.glUniform1f(GLES20.glGetUniformLocation(progBulb, "uPointSize"),
-                Math.min(maxPointSize, 6.0f * dpiScale));
-        int dp = GLES20.glGetAttribLocation(progBulb, "aPos");
-        int dc = GLES20.glGetAttribLocation(progBulb, "aColor");
-        GLES20.glEnableVertexAttribArray(dp);
-        GLES20.glEnableVertexAttribArray(dc);
-        int bi = 0;
-        for (int i = 0; i < 16; i++) {
-            float fade = 1.0f - i / 16.0f;
-            bulbScratch[bi++] = sx - dir * (0.04f + i * 0.018f);
-            bulbScratch[bi++] = sy + 0.004f + (float) Math.sin(time * 5.0f + i * 0.9f) * (0.006f + i * 0.0008f);
-            bulbScratch[bi++] = 1.0f;
-            bulbScratch[bi++] = 0.88f;
-            bulbScratch[bi++] = 0.45f;
-            bulbScratch[bi++] = 0.85f * fade;
+        if (progBulb != 0 && aBulbPos >= 0 && aBulbColor >= 0) {
+            GLES20.glUseProgram(progBulb);
+            GLES20.glUniform2f(uBulbOffset, 0.0f, 0.0f);
+            GLES20.glUniform1f(uBulbPointSize, Math.min(maxPointSize, 6.0f * dpiScale));
+            GLES20.glEnableVertexAttribArray(aBulbPos);
+            GLES20.glEnableVertexAttribArray(aBulbColor);
+            int bi = 0;
+            for (int i = 0; i < 16; i++) {
+                float fade = 1.0f - i / 16.0f;
+                bulbScratch[bi++] = sx - dir * (0.04f + i * 0.018f);
+                bulbScratch[bi++] = sy + 0.004f + (float) Math.sin(time * 5.0f + i * 0.9f) * (0.006f + i * 0.0008f);
+                bulbScratch[bi++] = 1.0f;
+                bulbScratch[bi++] = 0.88f;
+                bulbScratch[bi++] = 0.45f;
+                bulbScratch[bi++] = 0.85f * fade;
+            }
+            garlandBulbBuf.clear();
+            garlandBulbBuf.put(bulbScratch, 0, bi);
+            garlandBulbBuf.position(0);
+            GLES20.glVertexAttribPointer(aBulbPos, 2, GLES20.GL_FLOAT, false, 24, garlandBulbBuf);
+            garlandBulbBuf.position(2);
+            GLES20.glVertexAttribPointer(aBulbColor, 4, GLES20.GL_FLOAT, false, 24, garlandBulbBuf);
+            GLES20.glDrawArrays(GLES20.GL_POINTS, 0, 16);
+            GLES20.glDisableVertexAttribArray(aBulbPos);
+            GLES20.glDisableVertexAttribArray(aBulbColor);
         }
-        garlandBulbBuf.clear();
-        garlandBulbBuf.put(bulbScratch, 0, bi);
-        garlandBulbBuf.position(0);
-        GLES20.glVertexAttribPointer(dp, 2, GLES20.GL_FLOAT, false, 24, garlandBulbBuf);
-        garlandBulbBuf.position(2);
-        GLES20.glVertexAttribPointer(dc, 4, GLES20.GL_FLOAT, false, 24, garlandBulbBuf);
-        GLES20.glDrawArrays(GLES20.GL_POINTS, 0, 16);
-        GLES20.glDisableVertexAttribArray(dp);
-        GLES20.glDisableVertexAttribArray(dc);
+
+        if (progFlat == 0 || aFlatPos < 0 || aFlatColor < 0) return;
 
         // Triangles for sleigh + Santa + 2 reindeer + glowing nose
         int ti = 0;
@@ -472,9 +549,8 @@ public final class NewYearRenderer3D {
         ti = pushTri(santaTriScratch, ti, sx, sy, scX, scY, -5, 4, 1, 4, -2, 10, 0.96f, 0.97f, 1.0f, 0.96f);
 
         // Two reindeer
-        float[] deerX = {36.0f, 62.0f};
         for (int d = 0; d < 2; d++) {
-            float dx = deerX[d];
+            float dx = DEER_X[d];
             float gallop = (float) Math.sin(time * 8.0f + d * 1.4f) * 2.5f;
             // Body
             ti = pushQuad(santaTriScratch, ti, sx, sy, scX, scY, dx - 8, -7, dx + 7, 1, 0.38f, 0.24f, 0.16f, 0.95f);
@@ -495,18 +571,16 @@ public final class NewYearRenderer3D {
         santaTriBuf.position(0);
 
         GLES20.glUseProgram(progFlat);
-        GLES20.glUniform2f(GLES20.glGetUniformLocation(progFlat, "uOffset"), 0.0f, 0.0f);
-        int sp = GLES20.glGetAttribLocation(progFlat, "aPos");
-        int sc = GLES20.glGetAttribLocation(progFlat, "aColor");
-        GLES20.glEnableVertexAttribArray(sp);
-        GLES20.glEnableVertexAttribArray(sc);
+        GLES20.glUniform2f(uFlatOffset, 0.0f, 0.0f);
+        GLES20.glEnableVertexAttribArray(aFlatPos);
+        GLES20.glEnableVertexAttribArray(aFlatColor);
         santaTriBuf.position(0);
-        GLES20.glVertexAttribPointer(sp, 2, GLES20.GL_FLOAT, false, 24, santaTriBuf);
+        GLES20.glVertexAttribPointer(aFlatPos, 2, GLES20.GL_FLOAT, false, 24, santaTriBuf);
         santaTriBuf.position(2);
-        GLES20.glVertexAttribPointer(sc, 4, GLES20.GL_FLOAT, false, 24, santaTriBuf);
+        GLES20.glVertexAttribPointer(aFlatColor, 4, GLES20.GL_FLOAT, false, 24, santaTriBuf);
         GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, vertCount);
-        GLES20.glDisableVertexAttribArray(sp);
-        GLES20.glDisableVertexAttribArray(sc);
+        GLES20.glDisableVertexAttribArray(aFlatPos);
+        GLES20.glDisableVertexAttribArray(aFlatColor);
     }
 
     private static int pushTri(float[] buf, int idx, float ox, float oy, float sx, float sy,
@@ -526,33 +600,34 @@ public final class NewYearRenderer3D {
         return idx;
     }
 
+    private static final float[] DEER_X = {36.0f, 62.0f};
+    private static final float[][] BULB_PALETTE_CLASSIC = {
+            {1.00f, 0.36f, 0.36f},
+            {1.00f, 0.84f, 0.31f},
+            {0.35f, 0.89f, 0.54f},
+            {0.35f, 0.71f, 1.00f}
+    };
+    private static final float[][] BULB_PALETTE_AURORA = {
+            {0.30f, 0.95f, 0.66f},
+            {0.44f, 0.96f, 0.91f},
+            {0.72f, 0.62f, 1.00f},
+            {0.89f, 0.96f, 1.00f}
+    };
+    private static final float[][] BULB_PALETTE_GOLDEN = {
+            {1.00f, 0.83f, 0.36f},
+            {1.00f, 0.66f, 0.25f},
+            {0.90f, 0.27f, 0.30f},
+            {1.00f, 0.95f, 0.80f}
+    };
+
     private static float[][] getBulbPalette(int theme) {
-        if (theme == 1) {
-            return new float[][]{
-                    {0.30f, 0.95f, 0.66f},
-                    {0.44f, 0.96f, 0.91f},
-                    {0.72f, 0.62f, 1.00f},
-                    {0.89f, 0.96f, 1.00f}
-            };
-        }
-        if (theme == 2) {
-            return new float[][]{
-                    {1.00f, 0.83f, 0.36f},
-                    {1.00f, 0.66f, 0.25f},
-                    {0.90f, 0.27f, 0.30f},
-                    {1.00f, 0.95f, 0.80f}
-            };
-        }
-        return new float[][]{
-                {1.00f, 0.36f, 0.36f},
-                {1.00f, 0.84f, 0.31f},
-                {0.35f, 0.89f, 0.54f},
-                {0.35f, 0.71f, 1.00f}
-        };
+        if (theme == 1) return BULB_PALETTE_AURORA;
+        if (theme == 2) return BULB_PALETTE_GOLDEN;
+        return BULB_PALETTE_CLASSIC;
     }
 
-    private int setQuadAttrib(int prog, String name) {
-        int loc = GLES20.glGetAttribLocation(prog, name);
+    private int setQuadAttrib(int loc) {
+        if (loc < 0) return -1;
         GLES20.glEnableVertexAttribArray(loc);
         quadBuf.position(0);
         GLES20.glVertexAttribPointer(loc, 2, GLES20.GL_FLOAT, false, 8, quadBuf);
@@ -562,20 +637,42 @@ public final class NewYearRenderer3D {
     private static int createProgram(String vsSrc, String fsSrc) {
         int vs = compileShader(GLES20.GL_VERTEX_SHADER, vsSrc);
         int fs = compileShader(GLES20.GL_FRAGMENT_SHADER, fsSrc);
-        if (vs == 0 || fs == 0) return 0;
+        if (vs == 0 || fs == 0) {
+            if (vs != 0) GLES20.glDeleteShader(vs);
+            if (fs != 0) GLES20.glDeleteShader(fs);
+            return 0;
+        }
         int prog = GLES20.glCreateProgram();
+        if (prog == 0) {
+            GLES20.glDeleteShader(vs);
+            GLES20.glDeleteShader(fs);
+            return 0;
+        }
         GLES20.glAttachShader(prog, vs);
         GLES20.glAttachShader(prog, fs);
         GLES20.glLinkProgram(prog);
         GLES20.glDeleteShader(vs);
         GLES20.glDeleteShader(fs);
+        int[] linkStatus = new int[1];
+        GLES20.glGetProgramiv(prog, GLES20.GL_LINK_STATUS, linkStatus, 0);
+        if (linkStatus[0] == 0) {
+            GLES20.glDeleteProgram(prog);
+            return 0;
+        }
         return prog;
     }
 
     private static int compileShader(int type, String src) {
         int s = GLES20.glCreateShader(type);
+        if (s == 0) return 0;
         GLES20.glShaderSource(s, src);
         GLES20.glCompileShader(s);
+        int[] compileStatus = new int[1];
+        GLES20.glGetShaderiv(s, GLES20.GL_COMPILE_STATUS, compileStatus, 0);
+        if (compileStatus[0] == 0) {
+            GLES20.glDeleteShader(s);
+            return 0;
+        }
         return s;
     }
 
@@ -617,14 +714,14 @@ public final class NewYearRenderer3D {
             "    aurA = vec3(0.28, 0.66, 0.92);\n" +
             "    aurB = vec3(0.45, 0.85, 0.95);\n" +
             "  }\n" +
-            "  vec3 col = mix(botC, topC, pow(vUv.y, 0.85));\n" +
+            "  vec3 col = mix(botC, topC, pow(max(vUv.y, 0.0001), 0.85));\n" +
             // Subtle aurora curtains
             "  float wx = vUv.x * 3.8 + uCam.x * 0.28 + sin(vUv.y * 5.0 + uTime * 0.35) * 0.35;\n" +
             "  float band = sin(wx + uTime * 0.22) * 0.5 + 0.5;\n" +
             "  float vertMask = smoothstep(0.32, 0.72, vUv.y) * (1.0 - smoothstep(0.82, 1.0, vUv.y));\n" +
             "  float aurStrength = (uTheme > 0.5 && uTheme < 1.5) ? 0.34 : 0.14;\n" +
             "  vec3 aurCol = mix(aurA, aurB, sin(wx * 0.7 - uTime * 0.18) * 0.5 + 0.5);\n" +
-            "  col += aurCol * pow(band, 2.2) * vertMask * aurStrength;\n" +
+            "  col += aurCol * pow(max(band, 0.0001), 2.2) * vertMask * aurStrength;\n" +
             // Starfield with subtle parallax
             "  vec2 starUv = (vUv + uCam * 0.035) * vec2(uAspect * 28.0, 28.0);\n" +
             "  vec2 cell = floor(starUv);\n" +
@@ -816,7 +913,8 @@ public final class NewYearRenderer3D {
             "  float veins = 0.5 + 0.5 * sin(ang * 18.0 + sin(d * 55.0) * 1.4);\n" +
             "  float micro = 0.5 + 0.5 * cos(ang * 42.0 - d * 90.0);\n" +
             "  float edgeRim = smoothstep(0.06, 0.0, min(min(vUv.x, 1.0 - vUv.x), min(vUv.y, 1.0 - vUv.y))) * 0.42;\n" +
-            "  float pattern = pow(radial, 1.35) * (0.45 + 0.40 * veins + 0.25 * micro) + edgeRim * (0.4 + 0.6 * radial);\n" +
+            "  float radPow = (radial > 0.0001) ? pow(radial, 1.35) : 0.0;\n" +
+            "  float pattern = radPow * (0.45 + 0.40 * veins + 0.25 * micro) + edgeRim * (0.4 + 0.6 * radial);\n" +
             "  float alpha = clamp(pattern * uFrostIntensity * 0.92, 0.0, 0.88);\n" +
             "  if (alpha < 0.005) discard;\n" +
             "  vec3 frostCol;\n" +

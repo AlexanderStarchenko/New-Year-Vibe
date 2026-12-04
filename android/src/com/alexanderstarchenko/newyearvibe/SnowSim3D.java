@@ -242,10 +242,12 @@ public final class SnowSim3D {
                 ndcX = (fx[i] - camShiftX) * invZ;
             }
 
-            // Check landing on raised bottom snow pile (sits above PILE_BASE_FRAC)
+            // Check landing on raised bottom snow pile (sits above PILE_BASE_FRAC when enabled)
             float normX = (ndcX + 1.0f) * 0.5f;
             int bin = Math.max(0, Math.min(PILE_BINS - 1, (int) (normX * PILE_BINS)));
-            float pileTopNdc = -1.0f + (PILE_BASE_FRAC + bottomPile[bin]) * 2.0f;
+            float pileTopNdc = (maxPileCap > 0.001f)
+                    ? (-1.0f + (PILE_BASE_FRAC + bottomPile[bin]) * 2.0f)
+                    : -1.05f;
 
             if (ndcY <= pileTopNdc && (fvy[i] < 0.0f)) {
                 if (accumAmount > 0.0f && maxPileCap > 0.0f && normX >= -0.05f && normX <= 1.05f) {
