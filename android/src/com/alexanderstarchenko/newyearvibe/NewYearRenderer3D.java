@@ -1,0 +1,827 @@
+package com.alexanderstarchenko.newyearvibe;
+
+import android.opengl.GLES20;
+
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.nio.FloatBuffer;
+
+public final class NewYearRenderer3D {
+    private int width = 1;
+    private int height = 1;
+    private float aspect = 0.5625f;
+    private float dpiScale = 2.5f;
+    private float maxPointSize = 64.0f;
+
+    // Shader programs
+    private int progSky = 0;
+    private int progMtn = 0;
+    private int progPile = 0;
+    private int progSnow = 0;
+    private int progFlat = 0;
+    private int progBulb = 0;
+    private int progFrost = 0;
+
+    // Pre-allocated buffers (zero per-frame allocations)
+    private final FloatBuffer quadBuf;
+    private final FloatBuffer mtnBackBuf;
+    private final FloatBuffer mtnFrontBuf;
+    private final FloatBuffer pineBuf;
+    private int mtnBackVerts = 0;
+    private int mtnFrontVerts = 0;
+    private int pineVerts = 0;
+
+    private final FloatBuffer pileBuf;
+    private final float[] pileScratch = new float[SnowSim3D.PILE_BINS * 2 * 3];
+
+    private final FloatBuffer snowBuf;
+    private final float[] snowScratch = new float[SnowSim3D.MAX_FLAKES * SnowSim3D.FLOATS_PER_FLAKE];
+
+    private final FloatBuffer garlandWireBuf;
+    private final FloatBuffer garlandBulbBuf;
+    private int garlandWireVerts = 0;
+    private int garlandBulbVerts = 0;
+    private static final int MAX_BULBS = 24;
+    private final float[] bulbScratch = new float[MAX_BULBS * 6];
+
+    private final FloatBuffer santaTriBuf;
+    private final float[] santaTriScratch = new float[120 * 6]; // x, y, r, g, b, a
+
+    public NewYearRenderer3D() {
+        quadBuf = allocFloatBuffer(4 * 2);
+        quadBuf.put(new float[]{
+                -1.0f, -1.0f,
+                 1.0f, -1.0f,
+                -1.0f,  1.0f,
+                 1.0f,  1.0f
+        });
+        quadBuf.position(0);
+
+        mtnBackBuf = allocFloatBuffer(128 * 3);
+        mtnFrontBuf = allocFloatBuffer(128 * 3);
+        pineBuf = allocFloatBuffer(512 * 3);
+        buildLandscapeMeshes();
+
+        pileBuf = allocFloatBuffer(SnowSim3D.PILE_BINS * 2 * 3);
+        snowBuf = allocFloatBuffer(SnowSim3D.MAX_FLAKES * SnowSim3D.FLOATS_PER_FLAKE);
+
+        garlandWireBuf = allocFloatBuffer(128 * 6);
+        garlandBulbBuf = allocFloatBuffer(MAX_BULBS * 6);
+        buildGarlandWireMesh();
+
+        santaTriBuf = allocFloatBuffer(120 * 6);
+    }
+
+    private static FloatBuffer allocFloatBuffer(int floatCount) {
+        return ByteBuffer.allocateDirect(floatCount * 4)
+                .order(ByteOrder.nativeOrder())
+                .asFloatBuffer();
+    }
+
+    private void buildLandscapeMeshes() {
+        // Back ridge: triangle strip from y=-1 to procedural alpine peaks
+        final int steps = 40;
+        float[] back = new float[(steps + 1) * 2 * 3];
+        int bi = 0;
+        for (int i = 0; i <= steps; i++) {
+            float t = i / (float) steps;
+            float x = -1.4f + t * 2.8f;
+            float peak = -0.34f
+                    + 0.16f * (float) Math.sin(t * 7.5 + 0.4)
+                    + 0.08f * (float) Math.cos(t * 16.0 - 1.1)
+                    + 0.04f * (float) Math.sin(t * 29.0);
+            back[bi++] = x; back[bi++] = -1.05f; back[bi++] = 0.0f;
+            back[bi++] = x; back[bi++] = peak;  back[bi++] = 1.0f;
+        }
+        mtnBackVerts = (steps + 1) * 2;
+        mtnBackBuf.clear();
+        mtnBackBuf.put(back, 0, bi);
+        mtnBackBuf.position(0);
+
+        // Front ridge
+        float[] front = new float[(steps + 1) * 2 * 3];
+        int fi = 0;
+        for (int i = 0; i <= steps; i++) {
+            float t = i / (float) steps;
+            float x = -1.4f + t * 2.8f;
+            float peak = -0.52f
+                    + 0.12f * (float) Math.sin(t * 9.2 + 2.1)
+                    + 0.07f * (float) Math.cos(t * 19.5 + 0.5);
+            front[fi++] = x; front[fi++] = -1.05f; front[fi++] = 0.0f;
+            front[fi++] = x; front[fi++] = peak;  front[fi++] = 0.8f;
+        }
+        mtnFrontVerts = (steps + 1) * 2;
+        mtnFrontBuf.clear();
+        mtnFrontBuf.put(front, 0, fi);
+        mtnFrontBuf.position(0);
+
+        // Foreground pine tree silhouettes along valley bottom
+        final int trees = 26;
+        float[] pines = new float[trees * 3 * 3 * 3]; // 3 stacked triangles per pine
+        int pi = 0;
+        for (int t = 0; t < trees; t++) {
+            float frac = t / (float) (trees - 1);
+            float cx = -1.30f + frac * 2.60f + (float) Math.sin(t * 4.3) * 0.03f;
+            float baseH = -0.78f + (float) Math.sin(t * 2.9) * 0.04f;
+            float treeH = 0.14f + 0.09f * (0.5f + 0.5f * (float) Math.cos(t * 5.7));
+            float treeW = treeH * 0.42f;
+            for (int tier = 0; tier < 3; tier++) {
+                float ty0 = baseH + tier * (treeH * 0.28f);
+                float ty1 = ty0 + treeH * 0.48f;
+                float tw = treeW * (1.0f - tier * 0.24f);
+                pines[pi++] = cx - tw; pines[pi++] = ty0; pines[pi++] = 0.15f;
+                pines[pi++] = cx + tw; pines[pi++] = ty0; pines[pi++] = 0.15f;
+                pines[pi++] = cx;      pines[pi++] = ty1; pines[pi++] = 0.65f + tier * 0.15f;
+            }
+        }
+        pineVerts = pi / 3;
+        pineBuf.clear();
+        pineBuf.put(pines, 0, pi);
+        pineBuf.position(0);
+    }
+
+    private void buildGarlandWireMesh() {
+        final int swags = 3;
+        final int segsPerSwag = 18;
+        float[] wire = new float[(swags * segsPerSwag + 1) * 6];
+        int wi = 0;
+        float swagW = 2.6f / swags; // spans [-1.3 .. 1.3] so parallax never exposes edges
+        for (int s = 0; s < swags; s++) {
+            float x0 = -1.3f + s * swagW;
+            float dip = (s % 2 == 0) ? 0.075f : 0.062f;
+            int endK = (s == swags - 1) ? segsPerSwag : segsPerSwag - 1;
+            for (int k = 0; k <= endK; k++) {
+                float t = k / (float) segsPerSwag;
+                float px = x0 + t * swagW;
+                float py = 0.90f - dip * (4.0f * t * (1.0f - t));
+                wire[wi++] = px; wire[wi++] = py;
+                wire[wi++] = 0.09f; wire[wi++] = 0.22f; wire[wi++] = 0.14f; wire[wi++] = 0.88f;
+            }
+        }
+        garlandWireVerts = wi / 6;
+        garlandWireBuf.clear();
+        garlandWireBuf.put(wire, 0, wi);
+        garlandWireBuf.position(0);
+    }
+
+    public void onSurfaceCreated() {
+        int[] range = new int[2];
+        GLES20.glGetIntegerv(GLES20.GL_ALIASED_POINT_SIZE_RANGE, range, 0);
+        maxPointSize = Math.max(16.0f, Math.min(96.0f, (float) range[1]));
+
+        GLES20.glEnable(GLES20.GL_BLEND);
+        GLES20.glBlendFunc(GLES20.GL_SRC_ALPHA, GLES20.GL_ONE_MINUS_SRC_ALPHA);
+        GLES20.glDisable(GLES20.GL_DEPTH_TEST);
+
+        progSky = createProgram(VS_QUAD, FS_SKY);
+        progMtn = createProgram(VS_MTN, FS_MTN);
+        progPile = createProgram(VS_PILE, FS_PILE);
+        progSnow = createProgram(VS_SNOW, FS_SNOW);
+        progFlat = createProgram(VS_FLAT, FS_FLAT);
+        progBulb = createProgram(VS_FLAT, FS_BULB);
+        progFrost = createProgram(VS_QUAD, FS_FROST);
+    }
+
+    public void onSurfaceChanged(int w, int h, float density) {
+        width = Math.max(1, w);
+        height = Math.max(1, h);
+        aspect = width / (float) height;
+        dpiScale = Math.max(1.0f, Math.min(4.5f, density));
+        GLES20.glViewport(0, 0, width, height);
+    }
+
+    public void render(SnowSim3D sim, AppConfig cfg) {
+        if (progSky == 0 || sim == null || cfg == null) return;
+
+        final float time = sim.getTimeSec();
+        final float camX = sim.getCamX();
+        final float camY = sim.getCamY();
+        final int theme = cfg.theme;
+
+        GLES20.glClearColor(0.03f, 0.06f, 0.14f, 1.0f);
+        GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT);
+
+        // 1. Sky + Stars + Aurora
+        GLES20.glUseProgram(progSky);
+        int skyPos = setQuadAttrib(progSky, "aPos");
+        GLES20.glUniform1f(GLES20.glGetUniformLocation(progSky, "uTime"), time);
+        GLES20.glUniform1f(GLES20.glGetUniformLocation(progSky, "uTheme"), (float) theme);
+        GLES20.glUniform2f(GLES20.glGetUniformLocation(progSky, "uCam"), camX, camY);
+        GLES20.glUniform1f(GLES20.glGetUniformLocation(progSky, "uAspect"), aspect);
+        GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4);
+        GLES20.glDisableVertexAttribArray(skyPos);
+
+        // 2. 3D Parallax Mountains & Pine Forest
+        if (cfg.enableMountains) {
+            GLES20.glUseProgram(progMtn);
+            int uOff = GLES20.glGetUniformLocation(progMtn, "uOffset");
+            int uTop = GLES20.glGetUniformLocation(progMtn, "uTopColor");
+            int uBot = GLES20.glGetUniformLocation(progMtn, "uBotColor");
+
+            // Back ridge
+            if (theme == 1) {
+                GLES20.glUniform3f(uTop, 0.16f, 0.34f, 0.42f);
+                GLES20.glUniform3f(uBot, 0.04f, 0.12f, 0.18f);
+            } else if (theme == 2) {
+                GLES20.glUniform3f(uTop, 0.34f, 0.28f, 0.32f);
+                GLES20.glUniform3f(uBot, 0.12f, 0.08f, 0.14f);
+            } else {
+                GLES20.glUniform3f(uTop, 0.24f, 0.36f, 0.56f);
+                GLES20.glUniform3f(uBot, 0.07f, 0.13f, 0.25f);
+            }
+            GLES20.glUniform2f(uOff, -camX * 0.18f, -camY * 0.08f);
+            drawMtnBuffer(mtnBackBuf, mtnBackVerts, GLES20.GL_TRIANGLE_STRIP);
+
+            // Front ridge
+            if (theme == 1) {
+                GLES20.glUniform3f(uTop, 0.11f, 0.26f, 0.32f);
+                GLES20.glUniform3f(uBot, 0.02f, 0.07f, 0.11f);
+            } else if (theme == 2) {
+                GLES20.glUniform3f(uTop, 0.24f, 0.19f, 0.22f);
+                GLES20.glUniform3f(uBot, 0.07f, 0.04f, 0.08f);
+            } else {
+                GLES20.glUniform3f(uTop, 0.15f, 0.25f, 0.42f);
+                GLES20.glUniform3f(uBot, 0.04f, 0.08f, 0.17f);
+            }
+            GLES20.glUniform2f(uOff, -camX * 0.36f, -camY * 0.14f);
+            drawMtnBuffer(mtnFrontBuf, mtnFrontVerts, GLES20.GL_TRIANGLE_STRIP);
+
+            // Pine silhouettes
+            GLES20.glUniform3f(uTop, 0.12f, 0.24f, 0.26f);
+            GLES20.glUniform3f(uBot, 0.02f, 0.06f, 0.10f);
+            GLES20.glUniform2f(uOff, -camX * 0.55f, -camY * 0.18f);
+            drawMtnBuffer(pineBuf, pineVerts, GLES20.GL_TRIANGLES);
+        }
+
+        // 3. Santa Sleigh + Reindeer + Golden Stardust
+        if (cfg.enableSantaSleigh && sim.isSantaActive()) {
+            drawSanta(sim, time, camX, camY);
+        }
+
+        // 4. Bottom Snow Pile
+        drawBottomPile(sim, cfg, time, theme);
+
+        // 5. 3D Volumetric Snowflakes (1 draw call)
+        int flakeCount = sim.fillVertexBuffer(snowScratch);
+        if (flakeCount > 0) {
+            snowBuf.clear();
+            snowBuf.put(snowScratch, 0, flakeCount * SnowSim3D.FLOATS_PER_FLAKE);
+            snowBuf.position(0);
+
+            GLES20.glUseProgram(progSnow);
+            int stride = SnowSim3D.FLOATS_PER_FLAKE * 4;
+            int aPosDepth = GLES20.glGetAttribLocation(progSnow, "aPosDepth");
+            int aProps = GLES20.glGetAttribLocation(progSnow, "aProps");
+            int aPhase = GLES20.glGetAttribLocation(progSnow, "aPhase");
+
+            GLES20.glEnableVertexAttribArray(aPosDepth);
+            snowBuf.position(0);
+            GLES20.glVertexAttribPointer(aPosDepth, 3, GLES20.GL_FLOAT, false, stride, snowBuf);
+
+            GLES20.glEnableVertexAttribArray(aProps);
+            snowBuf.position(3);
+            GLES20.glVertexAttribPointer(aProps, 4, GLES20.GL_FLOAT, false, stride, snowBuf);
+
+            GLES20.glEnableVertexAttribArray(aPhase);
+            snowBuf.position(7);
+            GLES20.glVertexAttribPointer(aPhase, 1, GLES20.GL_FLOAT, false, stride, snowBuf);
+
+            GLES20.glUniform1f(GLES20.glGetUniformLocation(progSnow, "uTime"), time);
+            GLES20.glUniform1f(GLES20.glGetUniformLocation(progSnow, "uDpiScale"), dpiScale);
+            GLES20.glUniform1f(GLES20.glGetUniformLocation(progSnow, "uMaxPointSize"), maxPointSize);
+            GLES20.glUniform1f(GLES20.glGetUniformLocation(progSnow, "uTheme"), (float) theme);
+            GLES20.glUniform1f(GLES20.glGetUniformLocation(progSnow, "uEnableSparkles"),
+                    cfg.enableSparkles ? 1.0f : 0.0f);
+
+            GLES20.glDrawArrays(GLES20.GL_POINTS, 0, flakeCount);
+
+            GLES20.glDisableVertexAttribArray(aPosDepth);
+            GLES20.glDisableVertexAttribArray(aProps);
+            GLES20.glDisableVertexAttribArray(aPhase);
+        }
+
+        // 6. Top Festive Garland (below status bar)
+        if (cfg.enableGarlands) {
+            drawTopGarland(time, theme, camX);
+        }
+
+        // 7. Strong Procedural Corner Frost
+        if (cfg.enableFrostCorners && cfg.frostIntensity > 0.01f) {
+            GLES20.glUseProgram(progFrost);
+            int frostPos = setQuadAttrib(progFrost, "aPos");
+            GLES20.glUniform1f(GLES20.glGetUniformLocation(progFrost, "uFrostIntensity"), cfg.frostIntensity);
+            GLES20.glUniform1f(GLES20.glGetUniformLocation(progFrost, "uTheme"), (float) theme);
+            GLES20.glUniform1f(GLES20.glGetUniformLocation(progFrost, "uAspect"), aspect);
+            GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4);
+            GLES20.glDisableVertexAttribArray(frostPos);
+        }
+    }
+
+    private void drawMtnBuffer(FloatBuffer buf, int vertCount, int mode) {
+        int aPos = GLES20.glGetAttribLocation(progMtn, "aPosShade");
+        GLES20.glEnableVertexAttribArray(aPos);
+        buf.position(0);
+        GLES20.glVertexAttribPointer(aPos, 3, GLES20.GL_FLOAT, false, 12, buf);
+        GLES20.glDrawArrays(mode, 0, vertCount);
+        GLES20.glDisableVertexAttribArray(aPos);
+    }
+
+    private void drawBottomPile(SnowSim3D sim, AppConfig cfg, float time, int theme) {
+        if (sim.getTotalPileVolume() <= 0.005f) return;
+
+        int pi = 0;
+        for (int i = 0; i < SnowSim3D.PILE_BINS; i++) {
+            float x = -1.0f + (i / (float) (SnowSim3D.PILE_BINS - 1)) * 2.0f;
+            float h = sim.getPileHeight(i);
+            float topY = -1.0f + h * 2.0f;
+            pileScratch[pi++] = x; pileScratch[pi++] = -1.02f; pileScratch[pi++] = 0.0f;
+            pileScratch[pi++] = x; pileScratch[pi++] = topY;   pileScratch[pi++] = 1.0f;
+        }
+        pileBuf.clear();
+        pileBuf.put(pileScratch, 0, pi);
+        pileBuf.position(0);
+
+        GLES20.glUseProgram(progPile);
+        int aPos = GLES20.glGetAttribLocation(progPile, "aPosGrad");
+        GLES20.glEnableVertexAttribArray(aPos);
+        GLES20.glVertexAttribPointer(aPos, 3, GLES20.GL_FLOAT, false, 12, pileBuf);
+
+        GLES20.glUniform1f(GLES20.glGetUniformLocation(progPile, "uTheme"), (float) theme);
+        GLES20.glUniform1f(GLES20.glGetUniformLocation(progPile, "uTime"), time);
+        GLES20.glUniform1f(GLES20.glGetUniformLocation(progPile, "uSparkles"),
+                cfg.enableSparkles ? 1.0f : 0.0f);
+
+        GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, SnowSim3D.PILE_BINS * 2);
+        GLES20.glDisableVertexAttribArray(aPos);
+    }
+
+    private void drawTopGarland(float time, int theme, float camX) {
+        float offsetX = -camX * 0.25f;
+        GLES20.glUseProgram(progFlat);
+        GLES20.glUniform2f(GLES20.glGetUniformLocation(progFlat, "uOffset"), offsetX, 0.0f);
+
+        int aPos = GLES20.glGetAttribLocation(progFlat, "aPos");
+        int aCol = GLES20.glGetAttribLocation(progFlat, "aColor");
+        GLES20.glEnableVertexAttribArray(aPos);
+        GLES20.glEnableVertexAttribArray(aCol);
+        garlandWireBuf.position(0);
+        GLES20.glVertexAttribPointer(aPos, 2, GLES20.GL_FLOAT, false, 24, garlandWireBuf);
+        garlandWireBuf.position(2);
+        GLES20.glVertexAttribPointer(aCol, 4, GLES20.GL_FLOAT, false, 24, garlandWireBuf);
+        GLES20.glLineWidth(Math.max(2.0f, dpiScale * 1.4f));
+        GLES20.glDrawArrays(GLES20.GL_LINE_STRIP, 0, garlandWireVerts);
+        GLES20.glDisableVertexAttribArray(aPos);
+        GLES20.glDisableVertexAttribArray(aCol);
+
+        // Bulbs
+        int bi = 0;
+        int idx = 0;
+        final int swags = 3;
+        final float swagW = 2.6f / swags;
+        final float[][] palette = getBulbPalette(theme);
+
+        for (int s = 0; s < swags; s++) {
+            float x0 = -1.3f + s * swagW;
+            float dip = (s % 2 == 0) ? 0.075f : 0.062f;
+            for (int b = 1; b <= 6; b++) {
+                if (idx >= MAX_BULBS) break;
+                float t = b / 7.0f;
+                float bx = x0 + t * swagW;
+                float by = 0.90f - dip * (4.0f * t * (1.0f - t)) - 0.012f;
+                float pulse = 0.65f + 0.35f * (float) Math.sin(time * 2.6f + idx * 0.85f);
+                float[] c = palette[idx % palette.length];
+                bulbScratch[bi++] = bx;
+                bulbScratch[bi++] = by;
+                bulbScratch[bi++] = c[0];
+                bulbScratch[bi++] = c[1];
+                bulbScratch[bi++] = c[2];
+                bulbScratch[bi++] = pulse;
+                idx++;
+            }
+        }
+        garlandBulbVerts = idx;
+        garlandBulbBuf.clear();
+        garlandBulbBuf.put(bulbScratch, 0, bi);
+        garlandBulbBuf.position(0);
+
+        GLES20.glUseProgram(progBulb);
+        GLES20.glUniform2f(GLES20.glGetUniformLocation(progBulb, "uOffset"), offsetX, 0.0f);
+        GLES20.glUniform1f(GLES20.glGetUniformLocation(progBulb, "uPointSize"),
+                Math.min(maxPointSize, 16.0f * dpiScale));
+
+        int baPos = GLES20.glGetAttribLocation(progBulb, "aPos");
+        int baCol = GLES20.glGetAttribLocation(progBulb, "aColor");
+        GLES20.glEnableVertexAttribArray(baPos);
+        GLES20.glEnableVertexAttribArray(baCol);
+        garlandBulbBuf.position(0);
+        GLES20.glVertexAttribPointer(baPos, 2, GLES20.GL_FLOAT, false, 24, garlandBulbBuf);
+        garlandBulbBuf.position(2);
+        GLES20.glVertexAttribPointer(baCol, 4, GLES20.GL_FLOAT, false, 24, garlandBulbBuf);
+        GLES20.glDrawArrays(GLES20.GL_POINTS, 0, garlandBulbVerts);
+        GLES20.glDisableVertexAttribArray(baPos);
+        GLES20.glDisableVertexAttribArray(baCol);
+    }
+
+    private void drawSanta(SnowSim3D sim, float time, float camX, float camY) {
+        float sx = (sim.getSantaX() - camX * 0.35f) / sim.getSantaZ();
+        float sy = (sim.getSantaY() - camY * 0.35f) / sim.getSantaZ()
+                + (float) Math.sin(time * 3.8f) * 0.008f;
+        float dir = sim.isSantaMovingRight() ? 1.0f : -1.0f;
+        float scX = 0.0022f * dir / Math.max(0.45f, aspect);
+        float scY = 0.0022f;
+
+        // Stardust trail
+        GLES20.glUseProgram(progBulb);
+        GLES20.glUniform2f(GLES20.glGetUniformLocation(progBulb, "uOffset"), 0.0f, 0.0f);
+        GLES20.glUniform1f(GLES20.glGetUniformLocation(progBulb, "uPointSize"),
+                Math.min(maxPointSize, 6.0f * dpiScale));
+        int dp = GLES20.glGetAttribLocation(progBulb, "aPos");
+        int dc = GLES20.glGetAttribLocation(progBulb, "aColor");
+        GLES20.glEnableVertexAttribArray(dp);
+        GLES20.glEnableVertexAttribArray(dc);
+        int bi = 0;
+        for (int i = 0; i < 16; i++) {
+            float fade = 1.0f - i / 16.0f;
+            bulbScratch[bi++] = sx - dir * (0.04f + i * 0.018f);
+            bulbScratch[bi++] = sy + 0.004f + (float) Math.sin(time * 5.0f + i * 0.9f) * (0.006f + i * 0.0008f);
+            bulbScratch[bi++] = 1.0f;
+            bulbScratch[bi++] = 0.88f;
+            bulbScratch[bi++] = 0.45f;
+            bulbScratch[bi++] = 0.85f * fade;
+        }
+        garlandBulbBuf.clear();
+        garlandBulbBuf.put(bulbScratch, 0, bi);
+        garlandBulbBuf.position(0);
+        GLES20.glVertexAttribPointer(dp, 2, GLES20.GL_FLOAT, false, 24, garlandBulbBuf);
+        garlandBulbBuf.position(2);
+        GLES20.glVertexAttribPointer(dc, 4, GLES20.GL_FLOAT, false, 24, garlandBulbBuf);
+        GLES20.glDrawArrays(GLES20.GL_POINTS, 0, 16);
+        GLES20.glDisableVertexAttribArray(dp);
+        GLES20.glDisableVertexAttribArray(dc);
+
+        // Triangles for sleigh + Santa + 2 reindeer + glowing nose
+        int ti = 0;
+        // Sleigh body (red)
+        ti = pushQuad(santaTriScratch, ti, sx, sy, scX, scY, -18, -11, 14, -2, 0.72f, 0.12f, 0.15f, 0.96f);
+        // Gold runner
+        ti = pushQuad(santaTriScratch, ti, sx, sy, scX, scY, -21, -14, 18, -12, 0.95f, 0.78f, 0.34f, 0.95f);
+        // Santa coat & hat
+        ti = pushTri(santaTriScratch, ti, sx, sy, scX, scY, -10, -2, 2, -2, -5, 14, 0.82f, 0.14f, 0.18f, 0.96f);
+        // White beard
+        ti = pushTri(santaTriScratch, ti, sx, sy, scX, scY, -5, 4, 1, 4, -2, 10, 0.96f, 0.97f, 1.0f, 0.96f);
+
+        // Two reindeer
+        float[] deerX = {36.0f, 62.0f};
+        for (int d = 0; d < 2; d++) {
+            float dx = deerX[d];
+            float gallop = (float) Math.sin(time * 8.0f + d * 1.4f) * 2.5f;
+            // Body
+            ti = pushQuad(santaTriScratch, ti, sx, sy, scX, scY, dx - 8, -7, dx + 7, 1, 0.38f, 0.24f, 0.16f, 0.95f);
+            // Neck & head
+            ti = pushTri(santaTriScratch, ti, sx, sy, scX, scY, dx + 4, 0, dx + 13, 6, dx + 7, 8, 0.38f, 0.24f, 0.16f, 0.95f);
+            // Legs
+            ti = pushQuad(santaTriScratch, ti, sx, sy, scX, scY, dx - 7 - gallop * 0.5f, -12, dx - 4 - gallop * 0.5f, -7, 0.34f, 0.21f, 0.14f, 0.95f);
+            ti = pushQuad(santaTriScratch, ti, sx, sy, scX, scY, dx + 4 + gallop * 0.5f, -12, dx + 7 + gallop * 0.5f, -7, 0.34f, 0.21f, 0.14f, 0.95f);
+            // Lead nose
+            if (d == 1) {
+                ti = pushQuad(santaTriScratch, ti, sx, sy, scX, scY, dx + 12, 4, dx + 16, 8, 1.0f, 0.22f, 0.22f, 1.0f);
+            }
+        }
+
+        int vertCount = ti / 6;
+        santaTriBuf.clear();
+        santaTriBuf.put(santaTriScratch, 0, ti);
+        santaTriBuf.position(0);
+
+        GLES20.glUseProgram(progFlat);
+        GLES20.glUniform2f(GLES20.glGetUniformLocation(progFlat, "uOffset"), 0.0f, 0.0f);
+        int sp = GLES20.glGetAttribLocation(progFlat, "aPos");
+        int sc = GLES20.glGetAttribLocation(progFlat, "aColor");
+        GLES20.glEnableVertexAttribArray(sp);
+        GLES20.glEnableVertexAttribArray(sc);
+        santaTriBuf.position(0);
+        GLES20.glVertexAttribPointer(sp, 2, GLES20.GL_FLOAT, false, 24, santaTriBuf);
+        santaTriBuf.position(2);
+        GLES20.glVertexAttribPointer(sc, 4, GLES20.GL_FLOAT, false, 24, santaTriBuf);
+        GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, vertCount);
+        GLES20.glDisableVertexAttribArray(sp);
+        GLES20.glDisableVertexAttribArray(sc);
+    }
+
+    private static int pushTri(float[] buf, int idx, float ox, float oy, float sx, float sy,
+                               float x0, float y0, float x1, float y1, float x2, float y2,
+                               float r, float g, float b, float a) {
+        buf[idx++] = ox + x0 * sx; buf[idx++] = oy + y0 * sy; buf[idx++] = r; buf[idx++] = g; buf[idx++] = b; buf[idx++] = a;
+        buf[idx++] = ox + x1 * sx; buf[idx++] = oy + y1 * sy; buf[idx++] = r; buf[idx++] = g; buf[idx++] = b; buf[idx++] = a;
+        buf[idx++] = ox + x2 * sx; buf[idx++] = oy + y2 * sy; buf[idx++] = r; buf[idx++] = g; buf[idx++] = b; buf[idx++] = a;
+        return idx;
+    }
+
+    private static int pushQuad(float[] buf, int idx, float ox, float oy, float sx, float sy,
+                                float x0, float y0, float x1, float y1,
+                                float r, float g, float b, float a) {
+        idx = pushTri(buf, idx, ox, oy, sx, sy, x0, y0, x1, y0, x1, y1, r, g, b, a);
+        idx = pushTri(buf, idx, ox, oy, sx, sy, x0, y0, x1, y1, x0, y1, r, g, b, a);
+        return idx;
+    }
+
+    private static float[][] getBulbPalette(int theme) {
+        if (theme == 1) {
+            return new float[][]{
+                    {0.30f, 0.95f, 0.66f},
+                    {0.44f, 0.96f, 0.91f},
+                    {0.72f, 0.62f, 1.00f},
+                    {0.89f, 0.96f, 1.00f}
+            };
+        }
+        if (theme == 2) {
+            return new float[][]{
+                    {1.00f, 0.83f, 0.36f},
+                    {1.00f, 0.66f, 0.25f},
+                    {0.90f, 0.27f, 0.30f},
+                    {1.00f, 0.95f, 0.80f}
+            };
+        }
+        return new float[][]{
+                {1.00f, 0.36f, 0.36f},
+                {1.00f, 0.84f, 0.31f},
+                {0.35f, 0.89f, 0.54f},
+                {0.35f, 0.71f, 1.00f}
+        };
+    }
+
+    private int setQuadAttrib(int prog, String name) {
+        int loc = GLES20.glGetAttribLocation(prog, name);
+        GLES20.glEnableVertexAttribArray(loc);
+        quadBuf.position(0);
+        GLES20.glVertexAttribPointer(loc, 2, GLES20.GL_FLOAT, false, 8, quadBuf);
+        return loc;
+    }
+
+    private static int createProgram(String vsSrc, String fsSrc) {
+        int vs = compileShader(GLES20.GL_VERTEX_SHADER, vsSrc);
+        int fs = compileShader(GLES20.GL_FRAGMENT_SHADER, fsSrc);
+        if (vs == 0 || fs == 0) return 0;
+        int prog = GLES20.glCreateProgram();
+        GLES20.glAttachShader(prog, vs);
+        GLES20.glAttachShader(prog, fs);
+        GLES20.glLinkProgram(prog);
+        GLES20.glDeleteShader(vs);
+        GLES20.glDeleteShader(fs);
+        return prog;
+    }
+
+    private static int compileShader(int type, String src) {
+        int s = GLES20.glCreateShader(type);
+        GLES20.glShaderSource(s, src);
+        GLES20.glCompileShader(s);
+        return s;
+    }
+
+    // ---- Shaders ----
+
+    private static final String VS_QUAD =
+            "attribute vec2 aPos;\n" +
+            "varying vec2 vUv;\n" +
+            "void main() {\n" +
+            "  vUv = aPos * 0.5 + 0.5;\n" +
+            "  gl_Position = vec4(aPos, 0.0, 1.0);\n" +
+            "}\n";
+
+    private static final String FS_SKY =
+            "precision mediump float;\n" +
+            "varying vec2 vUv;\n" +
+            "uniform float uTime;\n" +
+            "uniform float uTheme;\n" +
+            "uniform vec2 uCam;\n" +
+            "uniform float uAspect;\n" +
+            "float hash(vec2 p) {\n" +
+            "  return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);\n" +
+            "}\n" +
+            "void main() {\n" +
+            "  vec3 topC, botC, aurA, aurB;\n" +
+            "  if (uTheme > 0.5 && uTheme < 1.5) {\n" +
+            "    topC = vec3(0.02, 0.08, 0.12);\n" +
+            "    botC = vec3(0.06, 0.22, 0.26);\n" +
+            "    aurA = vec3(0.18, 0.92, 0.68);\n" +
+            "    aurB = vec3(0.55, 0.42, 0.96);\n" +
+            "  } else if (uTheme >= 1.5) {\n" +
+            "    topC = vec3(0.09, 0.05, 0.11);\n" +
+            "    botC = vec3(0.24, 0.15, 0.18);\n" +
+            "    aurA = vec3(0.95, 0.72, 0.34);\n" +
+            "    aurB = vec3(0.86, 0.42, 0.38);\n" +
+            "  } else {\n" +
+            "    topC = vec3(0.03, 0.06, 0.16);\n" +
+            "    botC = vec3(0.10, 0.20, 0.38);\n" +
+            "    aurA = vec3(0.28, 0.66, 0.92);\n" +
+            "    aurB = vec3(0.45, 0.85, 0.95);\n" +
+            "  }\n" +
+            "  vec3 col = mix(botC, topC, pow(vUv.y, 0.85));\n" +
+            // Subtle aurora curtains
+            "  float wx = vUv.x * 3.8 + uCam.x * 0.28 + sin(vUv.y * 5.0 + uTime * 0.35) * 0.35;\n" +
+            "  float band = sin(wx + uTime * 0.22) * 0.5 + 0.5;\n" +
+            "  float vertMask = smoothstep(0.32, 0.72, vUv.y) * (1.0 - smoothstep(0.82, 1.0, vUv.y));\n" +
+            "  float aurStrength = (uTheme > 0.5 && uTheme < 1.5) ? 0.34 : 0.14;\n" +
+            "  vec3 aurCol = mix(aurA, aurB, sin(wx * 0.7 - uTime * 0.18) * 0.5 + 0.5);\n" +
+            "  col += aurCol * pow(band, 2.2) * vertMask * aurStrength;\n" +
+            // Starfield with subtle parallax
+            "  vec2 starUv = (vUv + uCam * 0.035) * vec2(uAspect * 28.0, 28.0);\n" +
+            "  vec2 cell = floor(starUv);\n" +
+            "  vec2 f = fract(starUv) - 0.5;\n" +
+            "  float rnd = hash(cell);\n" +
+            "  if (rnd > 0.92 && vUv.y > 0.28) {\n" +
+            "    float d = length(f);\n" +
+            "    float twinkle = 0.55 + 0.45 * sin(uTime * 2.4 + rnd * 40.0);\n" +
+            "    float star = smoothstep(0.14, 0.0, d) * twinkle * smoothstep(0.28, 0.55, vUv.y);\n" +
+            "    col += vec3(0.92, 0.96, 1.0) * star;\n" +
+            "  }\n" +
+            "  gl_FragColor = vec4(col, 1.0);\n" +
+            "}\n";
+
+    private static final String VS_MTN =
+            "attribute vec3 aPosShade;\n" +
+            "uniform vec2 uOffset;\n" +
+            "varying float vShade;\n" +
+            "void main() {\n" +
+            "  vShade = aPosShade.z;\n" +
+            "  gl_Position = vec4(aPosShade.xy + uOffset, 0.0, 1.0);\n" +
+            "}\n";
+
+    private static final String FS_MTN =
+            "precision mediump float;\n" +
+            "varying float vShade;\n" +
+            "uniform vec3 uTopColor;\n" +
+            "uniform vec3 uBotColor;\n" +
+            "void main() {\n" +
+            "  vec3 col = mix(uBotColor, uTopColor, smoothstep(0.2, 1.0, vShade));\n" +
+            "  gl_FragColor = vec4(col, 1.0);\n" +
+            "}\n";
+
+    private static final String VS_PILE =
+            "attribute vec3 aPosGrad;\n" +
+            "varying float vGrad;\n" +
+            "varying float vX;\n" +
+            "void main() {\n" +
+            "  vGrad = aPosGrad.z;\n" +
+            "  vX = aPosGrad.x;\n" +
+            "  gl_Position = vec4(aPosGrad.xy, 0.0, 1.0);\n" +
+            "}\n";
+
+    private static final String FS_PILE =
+            "precision mediump float;\n" +
+            "varying float vGrad;\n" +
+            "varying float vX;\n" +
+            "uniform float uTheme;\n" +
+            "uniform float uTime;\n" +
+            "uniform float uSparkles;\n" +
+            "void main() {\n" +
+            "  vec3 topC, botC;\n" +
+            "  if (uTheme > 0.5 && uTheme < 1.5) {\n" +
+            "    topC = vec3(0.89, 1.0, 0.97);\n" +
+            "    botC = vec3(0.54, 0.88, 0.86);\n" +
+            "  } else if (uTheme >= 1.5) {\n" +
+            "    topC = vec3(1.0, 0.99, 0.95);\n" +
+            "    botC = vec3(0.95, 0.86, 0.68);\n" +
+            "  } else {\n" +
+            "    topC = vec3(0.98, 0.99, 1.0);\n" +
+            "    botC = vec3(0.76, 0.86, 0.96);\n" +
+            "  }\n" +
+            "  vec3 col = mix(botC, topC, smoothstep(0.0, 0.92, vGrad));\n" +
+            "  float rim = smoothstep(0.91, 1.0, vGrad);\n" +
+            "  col = mix(col, vec3(1.0), rim * 0.65);\n" +
+            "  if (uSparkles > 0.5 && vGrad > 0.55) {\n" +
+            "    float sp = sin(vX * 48.0 + uTime * 3.1) * sin(vGrad * 26.0 - uTime * 2.2);\n" +
+            "    if (sp > 0.94) col += vec3(0.28);\n" +
+            "  }\n" +
+            "  gl_FragColor = vec4(col, 0.96);\n" +
+            "}\n";
+
+    private static final String VS_SNOW =
+            "attribute vec3 aPosDepth;\n" +
+            "attribute vec4 aProps;\n" +
+            "attribute float aPhase;\n" +
+            "uniform float uDpiScale;\n" +
+            "uniform float uMaxPointSize;\n" +
+            "varying float vInvZ;\n" +
+            "varying float vAlpha;\n" +
+            "varying float vSparkle;\n" +
+            "varying float vCrystal;\n" +
+            "varying float vPhase;\n" +
+            "void main() {\n" +
+            "  vInvZ = aPosDepth.z;\n" +
+            "  vAlpha = aProps.y;\n" +
+            "  vSparkle = aProps.z;\n" +
+            "  vCrystal = aProps.w;\n" +
+            "  vPhase = aPhase;\n" +
+            "  gl_Position = vec4(aPosDepth.xy, 0.0, 1.0);\n" +
+            "  gl_PointSize = clamp(aProps.x * vInvZ * uDpiScale, 2.5, uMaxPointSize);\n" +
+            "}\n";
+
+    private static final String FS_SNOW =
+            "precision mediump float;\n" +
+            "uniform float uTime;\n" +
+            "uniform float uTheme;\n" +
+            "uniform float uEnableSparkles;\n" +
+            "varying float vInvZ;\n" +
+            "varying float vAlpha;\n" +
+            "varying float vSparkle;\n" +
+            "varying float vCrystal;\n" +
+            "varying float vPhase;\n" +
+            "void main() {\n" +
+            "  vec2 p = gl_PointCoord - vec2(0.5);\n" +
+            "  float r = length(p) * 2.0;\n" +
+            "  if (r > 1.0) discard;\n" +
+            "  vec3 baseCol;\n" +
+            "  if (uTheme > 0.5 && uTheme < 1.5) baseCol = vec3(0.88, 1.0, 0.97);\n" +
+            "  else if (uTheme >= 1.5) baseCol = vec3(1.0, 0.98, 0.92);\n" +
+            "  else baseCol = vec3(0.96, 0.98, 1.0);\n" +
+            "  float shapeAlpha = 0.0;\n" +
+            "  if (vCrystal > 0.5) {\n" +
+            "    float ang = atan(p.y, p.x + 0.0001) + vPhase + uTime * 0.45;\n" +
+            "    float arms = abs(cos(ang * 3.0));\n" +
+            "    float star = smoothstep(0.55, 0.92, arms) * (1.0 - smoothstep(0.25, 1.0, r));\n" +
+            "    float core = 1.0 - smoothstep(0.0, 0.35, r);\n" +
+            "    shapeAlpha = clamp(star + core * 0.9, 0.0, 1.0);\n" +
+            "  } else if (vInvZ > 1.25) {\n" +
+            // Soft foreground 3D bokeh
+            "    shapeAlpha = smoothstep(1.0, 0.18, r) * 0.72;\n" +
+            "  } else {\n" +
+            "    shapeAlpha = smoothstep(1.0, 0.25, r);\n" +
+            "  }\n" +
+            "  if (uEnableSparkles > 0.5 && vSparkle > 0.72) {\n" +
+            "    float glint = 0.5 + 0.5 * sin(uTime * 5.8 + vPhase * 3.0);\n" +
+            "    if (glint > 0.65) {\n" +
+            "      float glintCross = max(smoothstep(0.14, 0.0, abs(p.x)) * (1.0 - r),\n" +
+            "                        smoothstep(0.14, 0.0, abs(p.y)) * (1.0 - r));\n" +
+            "      baseCol = mix(baseCol, vec3(1.0), glintCross * 0.8);\n" +
+            "      shapeAlpha = max(shapeAlpha, glintCross * glint);\n" +
+            "    }\n" +
+            "  }\n" +
+            "  gl_FragColor = vec4(baseCol, shapeAlpha * vAlpha);\n" +
+            "}\n";
+
+    private static final String VS_FLAT =
+            "attribute vec2 aPos;\n" +
+            "attribute vec4 aColor;\n" +
+            "uniform vec2 uOffset;\n" +
+            "uniform float uPointSize;\n" +
+            "varying vec4 vColor;\n" +
+            "void main() {\n" +
+            "  vColor = aColor;\n" +
+            "  gl_Position = vec4(aPos + uOffset, 0.0, 1.0);\n" +
+            "  gl_PointSize = uPointSize;\n" +
+            "}\n";
+
+    private static final String FS_FLAT =
+            "precision mediump float;\n" +
+            "varying vec4 vColor;\n" +
+            "void main() {\n" +
+            "  gl_FragColor = vColor;\n" +
+            "}\n";
+
+    private static final String FS_BULB =
+            "precision mediump float;\n" +
+            "varying vec4 vColor;\n" +
+            "void main() {\n" +
+            "  vec2 p = gl_PointCoord - vec2(0.5);\n" +
+            "  float r = length(p) * 2.0;\n" +
+            "  if (r > 1.0) discard;\n" +
+            "  float halo = smoothstep(1.0, 0.15, r) * 0.55;\n" +
+            "  float core = smoothstep(0.52, 0.12, r);\n" +
+            "  vec3 col = mix(vColor.rgb, vec3(1.0), core * 0.45);\n" +
+            "  float a = clamp(halo + core, 0.0, 1.0) * vColor.a;\n" +
+            "  gl_FragColor = vec4(col, a);\n" +
+            "}\n";
+
+    private static final String FS_FROST =
+            "precision mediump float;\n" +
+            "varying vec2 vUv;\n" +
+            "uniform float uFrostIntensity;\n" +
+            "uniform float uTheme;\n" +
+            "uniform float uAspect;\n" +
+            "void main() {\n" +
+            "  vec2 c0 = vec2(vUv.x * uAspect, vUv.y);\n" +
+            "  vec2 c1 = vec2((1.0 - vUv.x) * uAspect, vUv.y);\n" +
+            "  vec2 c2 = vec2(vUv.x * uAspect, 1.0 - vUv.y);\n" +
+            "  vec2 c3 = vec2((1.0 - vUv.x) * uAspect, 1.0 - vUv.y);\n" +
+            "  float d0 = length(c0); float d1 = length(c1);\n" +
+            "  float d2 = length(c2); float d3 = length(c3);\n" +
+            "  float d = min(min(d0, d1), min(d2, d3));\n" +
+            "  vec2 nearC = (d == d0) ? c0 : ((d == d1) ? c1 : ((d == d2) ? c2 : c3));\n" +
+            "  float reach = mix(0.18, 0.36, uFrostIntensity);\n" +
+            "  float radial = clamp(1.0 - d / reach, 0.0, 1.0);\n" +
+            "  float ang = atan(nearC.y, nearC.x + 0.0001);\n" +
+            // Multi-octave icy fern crystalline veins
+            "  float veins = 0.5 + 0.5 * sin(ang * 18.0 + sin(d * 55.0) * 1.4);\n" +
+            "  float micro = 0.5 + 0.5 * cos(ang * 42.0 - d * 90.0);\n" +
+            "  float edgeRim = smoothstep(0.06, 0.0, min(min(vUv.x, 1.0 - vUv.x), min(vUv.y, 1.0 - vUv.y))) * 0.42;\n" +
+            "  float pattern = pow(radial, 1.35) * (0.45 + 0.40 * veins + 0.25 * micro) + edgeRim * (0.4 + 0.6 * radial);\n" +
+            "  float alpha = clamp(pattern * uFrostIntensity * 0.92, 0.0, 0.88);\n" +
+            "  if (alpha < 0.005) discard;\n" +
+            "  vec3 frostCol;\n" +
+            "  if (uTheme > 0.5 && uTheme < 1.5) frostCol = mix(vec3(0.56, 0.92, 0.88), vec3(0.88, 1.0, 0.98), radial);\n" +
+            "  else if (uTheme >= 1.5) frostCol = mix(vec3(0.96, 0.88, 0.70), vec3(1.0, 0.99, 0.94), radial);\n" +
+            "  else frostCol = mix(vec3(0.72, 0.88, 1.0), vec3(0.95, 0.98, 1.0), radial);\n" +
+            "  gl_FragColor = vec4(frostCol, alpha);\n" +
+            "}\n";
+}

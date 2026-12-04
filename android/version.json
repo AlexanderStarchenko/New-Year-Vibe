@@ -1,0 +1,20 @@
+{
+  "latest": {
+    "versionCode": 1,
+    "versionName": "1.1.0",
+    "date": "2026-12-04",
+    "apkUrl": "https://raw.githubusercontent.com/AlexanderStarchenko/New-Year-Vibe/main/NewYearVibe.apk",
+    "sha256": "07bf96196768ca782e01f57cc00fa4a83635dc7ff4093cbf3150910fcad94287",
+    "changelog": "Первый релиз 3D живых обоев для Android: объёмный снегопад, параллакс, морозные узоры, 3 темы, звук и система обновлений/отката."
+  },
+  "versions": [
+    {
+      "versionCode": 1,
+      "versionName": "1.1.0",
+      "date": "2026-12-04",
+      "apkUrl": "https://raw.githubusercontent.com/AlexanderStarchenko/New-Year-Vibe/main/NewYearVibe.apk",
+      "sha256": "07bf96196768ca782e01f57cc00fa4a83635dc7ff4093cbf3150910fcad94287",
+      "changelog": "Первый релиз 3D живых обоев для Android."
+    }
+  ]
+}

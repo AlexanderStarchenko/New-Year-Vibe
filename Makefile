@@ -18,9 +18,17 @@ WIN_OBJS := $(patsubst src/%.cpp,$(WIN_OBJ_DIR)/%.o,$(WIN_SRCS))
 WIN_DEPS := $(WIN_OBJS:.o=.d)
 RES_OBJ := $(WIN_OBJ_DIR)/resources.o
 
-.PHONY: all test windows clean
+ANDROID_CORE_SRCS := \
+	android/src/com/alexanderstarchenko/newyearvibe/AppConfig.java \
+	android/src/com/alexanderstarchenko/newyearvibe/SnowSim3D.java \
+	android/src/com/alexanderstarchenko/newyearvibe/UpdateLogic.java
+ANDROID_TEST_SRC := android/tests/TestAndroidCore.java
+ANDROID_ALL_SRCS := $(sort $(wildcard android/src/com/alexanderstarchenko/newyearvibe/*.java))
+ANDROID_RES_FILES := $(sort $(shell find android/res -type f 2>/dev/null))
 
-all: windows
+.PHONY: all test test-android windows android clean
+
+all: windows android
 
 test: $(BUILD_DIR)/test_snow
 	./$(BUILD_DIR)/test_snow
@@ -29,7 +37,17 @@ $(BUILD_DIR)/test_snow: $(TEST_SRCS) $(HDR_DEPS)
 	@mkdir -p $(dir $@)
 	$(CXX_HOST) $(CXXFLAGS_HOST) $(TEST_SRCS) -o $@
 
+test-android: $(ANDROID_CORE_SRCS) $(ANDROID_TEST_SRC)
+	@mkdir -p $(BUILD_DIR)/android-test
+	javac -encoding UTF-8 -source 11 -target 11 -Xlint:all,-options -d $(BUILD_DIR)/android-test $(ANDROID_CORE_SRCS) $(ANDROID_TEST_SRC)
+	java -cp $(BUILD_DIR)/android-test TestAndroidCore
+
 windows: $(BUILD_DIR)/NewYearVibe.exe
+
+android: $(BUILD_DIR)/NewYearVibe.apk
+
+$(BUILD_DIR)/NewYearVibe.apk: android/AndroidManifest.xml android/build_apk.sh $(ANDROID_ALL_SRCS) $(ANDROID_RES_FILES)
+	bash android/build_apk.sh
 
 $(BUILD_DIR)/NewYearVibe.exe: $(WIN_OBJS) $(RES_OBJ)
 	@if [ -z "$(WIN_SRCS)" ]; then echo "Error: no src/*.cpp files found"; exit 1; fi

@@ -1,0 +1,439 @@
+package com.alexanderstarchenko.newyearvibe;
+
+import android.content.BroadcastReceiver;
+import android.content.Context;
+import android.content.Intent;
+import android.content.IntentFilter;
+import android.content.SharedPreferences;
+import android.hardware.Sensor;
+import android.hardware.SensorEvent;
+import android.hardware.SensorEventListener;
+import android.hardware.SensorManager;
+import android.os.Build;
+import android.os.PowerManager;
+import android.service.wallpaper.WallpaperService;
+import android.view.MotionEvent;
+import android.view.SurfaceHolder;
+
+import javax.microedition.khronos.egl.EGL10;
+import javax.microedition.khronos.egl.EGLConfig;
+import javax.microedition.khronos.egl.EGLContext;
+import javax.microedition.khronos.egl.EGLDisplay;
+import javax.microedition.khronos.egl.EGLSurface;
+import javax.microedition.khronos.opengles.GL10;
+
+public final class NewYearWallpaperService extends WallpaperService {
+    @Override
+    public Engine onCreateEngine() {
+        return new NewYearEngine();
+    }
+
+    private final class NewYearEngine extends Engine
+            implements SensorEventListener, SharedPreferences.OnSharedPreferenceChangeListener {
+
+        private final SnowSim3D sim = new SnowSim3D();
+        private final NewYearRenderer3D renderer = new NewYearRenderer3D();
+        private final SoundEngineAndroid sound = new SoundEngineAndroid();
+
+        private final Object lock = new Object();
+        private Thread renderThread;
+        private volatile boolean running = false;
+        private volatile boolean visible = false;
+        private volatile boolean surfaceReady = false;
+        private volatile boolean surfaceSizeDirty = false;
+        private volatile boolean powerSaveMode = false;
+        private volatile SurfaceHolder activeHolder;
+        private volatile int surfaceW = 1;
+        private volatile int surfaceH = 1;
+
+        private AppConfig cfg;
+        private long lastResetNonce = 0L;
+        private volatile float tiltX = 0.0f;
+        private volatile float tiltY = 0.0f;
+        private volatile float homeOffsetX = 0.5f;
+
+        private float prevTouchX = 0.0f;
+        private float prevTouchY = 0.0f;
+        private long prevTouchTimeMs = 0L;
+        private long lastBottomTapMs = 0L;
+        private boolean prevSantaActive = false;
+
+        private SensorManager sensorManager;
+        private Sensor tiltSensor;
+        private PowerManager powerManager;
+        private BroadcastReceiver powerReceiver;
+
+        @Override
+        public void onCreate(SurfaceHolder surfaceHolder) {
+            super.onCreate(surfaceHolder);
+            setTouchEventsEnabled(true);
+
+            SharedPreferences prefs = ConfigStore.prefs(NewYearWallpaperService.this);
+            prefs.registerOnSharedPreferenceChangeListener(this);
+            cfg = ConfigStore.load(NewYearWallpaperService.this);
+            lastResetNonce = prefs.getLong(ConfigStore.KEY_RESET_SNOW_NONCE, 0L);
+            sim.resetSnow(cfg);
+
+            sensorManager = (SensorManager) getSystemService(Context.SENSOR_SERVICE);
+            if (sensorManager != null) {
+                tiltSensor = sensorManager.getDefaultSensor(Sensor.TYPE_GRAVITY);
+                if (tiltSensor == null) {
+                    tiltSensor = sensorManager.getDefaultSensor(Sensor.TYPE_ACCELEROMETER);
+                }
+            }
+
+            powerManager = (PowerManager) getSystemService(Context.POWER_SERVICE);
+            if (powerManager != null) {
+                powerSaveMode = powerManager.isPowerSaveMode();
+            }
+
+            powerReceiver = new BroadcastReceiver() {
+                @Override
+                public void onReceive(Context context, Intent intent) {
+                    if (powerManager != null) {
+                        powerSaveMode = powerManager.isPowerSaveMode();
+                        updateSensorRegistration();
+                    }
+                }
+            };
+            IntentFilter filter = new IntentFilter(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED);
+            if (Build.VERSION.SDK_INT >= 33) {
+                registerReceiver(powerReceiver, filter, Context.RECEIVER_NOT_EXPORTED);
+            } else {
+                registerReceiver(powerReceiver, filter);
+            }
+
+            running = true;
+            renderThread = new Thread(this::renderLoop, "NewYearVibeGL");
+            renderThread.start();
+        }
+
+        @Override
+        public void onSurfaceCreated(SurfaceHolder holder) {
+            super.onSurfaceCreated(holder);
+            synchronized (lock) {
+                activeHolder = holder;
+                surfaceReady = true;
+                surfaceSizeDirty = true;
+                lock.notifyAll();
+            }
+        }
+
+        @Override
+        public void onSurfaceChanged(SurfaceHolder holder, int format, int width, int height) {
+            super.onSurfaceChanged(holder, format, width, height);
+            synchronized (lock) {
+                activeHolder = holder;
+                surfaceW = Math.max(1, width);
+                surfaceH = Math.max(1, height);
+                surfaceReady = true;
+                surfaceSizeDirty = true;
+                lock.notifyAll();
+            }
+        }
+
+        @Override
+        public void onSurfaceDestroyed(SurfaceHolder holder) {
+            synchronized (lock) {
+                surfaceReady = false;
+                activeHolder = null;
+                lock.notifyAll();
+            }
+            super.onSurfaceDestroyed(holder);
+        }
+
+        @Override
+        public void onVisibilityChanged(boolean visible) {
+            this.visible = visible;
+            synchronized (lock) {
+                lock.notifyAll();
+            }
+            updateSensorRegistration();
+            AppConfig snap = cfg;
+            if (snap != null) {
+                sound.update(snap.enableFireplaceSound, visible, snap.soundVolume);
+            }
+        }
+
+        @Override
+        public void onOffsetsChanged(float xOffset, float yOffset, float xOffsetStep, float yOffsetStep,
+                                     int xPixelOffset, int yPixelOffset) {
+            homeOffsetX = xOffset;
+            sim.notifyActivity();
+        }
+
+        @Override
+        public void onTouchEvent(MotionEvent event) {
+            if (event == null || surfaceW <= 0 || surfaceH <= 0) return;
+            AppConfig snap = cfg;
+            if (snap == null) return;
+
+            float normX = event.getX() / surfaceW;
+            float normY = event.getY() / surfaceH;
+            long now = System.currentTimeMillis();
+            int action = event.getActionMasked();
+
+            if (action == MotionEvent.ACTION_DOWN) {
+                prevTouchX = normX;
+                prevTouchY = normY;
+                prevTouchTimeMs = now;
+
+                // Double-tap near bottom snow pile resets snow if enabled
+                float maxPileTopNormY = 1.0f - Math.min(snap.maxBottomPileFrac, 0.22f) - 0.08f;
+                if (snap.doubleTapBottomResets && normY >= maxPileTopNormY) {
+                    if (now - lastBottomTapMs <= 340L) {
+                        synchronized (lock) {
+                            sim.resetSnow(snap);
+                        }
+                        lastBottomTapMs = 0L;
+                        return;
+                    }
+                    lastBottomTapMs = now;
+                }
+                synchronized (lock) {
+                    sim.onTouch(normX, normY, 0.0f, 0.0f, false, snap);
+                }
+            } else if (action == MotionEvent.ACTION_MOVE) {
+                float dtSec = Math.max(0.008f, (now - prevTouchTimeMs) / 1000.0f);
+                float vx = (normX - prevTouchX) / dtSec;
+                float vy = (normY - prevTouchY) / dtSec;
+                prevTouchX = normX;
+                prevTouchY = normY;
+                prevTouchTimeMs = now;
+
+                synchronized (lock) {
+                    sim.onTouch(normX, normY, vx, vy, false, snap);
+                }
+            }
+        }
+
+        @Override
+        public void onSharedPreferenceChanged(SharedPreferences prefs, String key) {
+            if (ConfigStore.KEY_CONFIG_JSON.equals(key)) {
+                cfg = ConfigStore.load(NewYearWallpaperService.this);
+                updateSensorRegistration();
+                sound.update(cfg.enableFireplaceSound, visible, cfg.soundVolume);
+            } else if (ConfigStore.KEY_RESET_SNOW_NONCE.equals(key)) {
+                long nonce = prefs.getLong(ConfigStore.KEY_RESET_SNOW_NONCE, 0L);
+                if (nonce != lastResetNonce) {
+                    lastResetNonce = nonce;
+                    synchronized (lock) {
+                        sim.resetSnow(cfg);
+                    }
+                }
+            }
+        }
+
+        @Override
+        public void onSensorChanged(SensorEvent event) {
+            if (event == null || event.values == null || event.values.length < 2) return;
+            // Normalize gravity (~9.81 m/s^2) into gentle [-1..1] tilt values
+            float gx = Math.max(-1.0f, Math.min(1.0f, -event.values[0] / 7.5f));
+            float gy = Math.max(-1.0f, Math.min(1.0f, (event.values[1] - 4.5f) / 7.5f));
+            tiltX = tiltX * 0.80f + gx * 0.20f;
+            tiltY = tiltY * 0.80f + gy * 0.20f;
+        }
+
+        @Override
+        public void onAccuracyChanged(Sensor sensor, int accuracy) {
+        }
+
+        @Override
+        public void onDestroy() {
+            running = false;
+            visible = false;
+            synchronized (lock) {
+                lock.notifyAll();
+            }
+            if (renderThread != null) {
+                try {
+                    renderThread.join(1500L);
+                } catch (InterruptedException ignored) {
+                }
+                renderThread = null;
+            }
+            if (sensorManager != null) {
+                sensorManager.unregisterListener(this);
+            }
+            if (powerReceiver != null) {
+                try {
+                    unregisterReceiver(powerReceiver);
+                } catch (Throwable ignored) {
+                }
+                powerReceiver = null;
+            }
+            ConfigStore.prefs(NewYearWallpaperService.this)
+                    .unregisterOnSharedPreferenceChangeListener(this);
+            sound.shutdown();
+            super.onDestroy();
+        }
+
+        private void updateSensorRegistration() {
+            if (sensorManager == null || tiltSensor == null) return;
+            AppConfig snap = cfg;
+            boolean needSensor = visible && snap != null && snap.enable3dTilt
+                    && !(powerSaveMode && snap.autoBatterySaver);
+            sensorManager.unregisterListener(this);
+            if (needSensor) {
+                sensorManager.registerListener(this, tiltSensor, SensorManager.SENSOR_DELAY_UI);
+            }
+        }
+
+        private void renderLoop() {
+            EGL10 egl = (EGL10) EGLContext.getEGL();
+            EGLDisplay display = EGL10.EGL_NO_DISPLAY;
+            EGLConfig eglConfig = null;
+            EGLContext context = EGL10.EGL_NO_CONTEXT;
+            EGLSurface eglSurface = EGL10.EGL_NO_SURFACE;
+            SurfaceHolder boundHolder = null;
+            boolean contextInitialized = false;
+
+            long prevNs = System.nanoTime();
+            float density = getResources().getDisplayMetrics().density;
+
+            try {
+                while (running) {
+                    SurfaceHolder targetHolder;
+                    int curW;
+                    int curH;
+                    boolean sizeDirty;
+
+                    synchronized (lock) {
+                        while (running && (!visible || !surfaceReady || activeHolder == null)) {
+                            // Destroy EGL surface if surface was lost while paused
+                            if ((!surfaceReady || activeHolder == null) && eglSurface != EGL10.EGL_NO_SURFACE
+                                    && display != EGL10.EGL_NO_DISPLAY) {
+                                egl.eglMakeCurrent(display, EGL10.EGL_NO_SURFACE, EGL10.EGL_NO_SURFACE, EGL10.EGL_NO_CONTEXT);
+                                egl.eglDestroySurface(display, eglSurface);
+                                eglSurface = EGL10.EGL_NO_SURFACE;
+                                boundHolder = null;
+                            }
+                            lock.wait();
+                            prevNs = System.nanoTime();
+                        }
+                        if (!running) break;
+                        targetHolder = activeHolder;
+                        curW = surfaceW;
+                        curH = surfaceH;
+                        sizeDirty = surfaceSizeDirty;
+                        surfaceSizeDirty = false;
+                    }
+
+                    // Initialize EGL display/config on first active frame
+                    if (display == EGL10.EGL_NO_DISPLAY) {
+                        display = egl.eglGetDisplay(EGL10.EGL_DEFAULT_DISPLAY);
+                        int[] version = new int[2];
+                        if (display == EGL10.EGL_NO_DISPLAY || !egl.eglInitialize(display, version)) {
+                            display = EGL10.EGL_NO_DISPLAY;
+                            Thread.sleep(100L);
+                            continue;
+                        }
+                        int[] configSpec = {
+                                EGL10.EGL_RENDERABLE_TYPE, 4, // EGL_OPENGL_ES2_BIT
+                                EGL10.EGL_RED_SIZE, 8,
+                                EGL10.EGL_GREEN_SIZE, 8,
+                                EGL10.EGL_BLUE_SIZE, 8,
+                                EGL10.EGL_ALPHA_SIZE, 8,
+                                EGL10.EGL_NONE
+                        };
+                        EGLConfig[] configs = new EGLConfig[1];
+                        int[] numConfig = new int[1];
+                        if (!egl.eglChooseConfig(display, configSpec, configs, 1, numConfig) || numConfig[0] <= 0) {
+                            Thread.sleep(200L);
+                            continue;
+                        }
+                        eglConfig = configs[0];
+                    }
+
+                    if (context == EGL10.EGL_NO_CONTEXT) {
+                        int[] ctxAttribs = {0x3098, 2, EGL10.EGL_NONE}; // EGL_CONTEXT_CLIENT_VERSION = 2
+                        context = egl.eglCreateContext(display, eglConfig, EGL10.EGL_NO_CONTEXT, ctxAttribs);
+                        if (context == null || context == EGL10.EGL_NO_CONTEXT) {
+                            context = EGL10.EGL_NO_CONTEXT;
+                            Thread.sleep(200L);
+                            continue;
+                        }
+                        contextInitialized = false;
+                    }
+
+                    if (boundHolder != targetHolder || eglSurface == EGL10.EGL_NO_SURFACE) {
+                        if (eglSurface != EGL10.EGL_NO_SURFACE) {
+                            egl.eglMakeCurrent(display, EGL10.EGL_NO_SURFACE, EGL10.EGL_NO_SURFACE, EGL10.EGL_NO_CONTEXT);
+                            egl.eglDestroySurface(display, eglSurface);
+                        }
+                        eglSurface = egl.eglCreateWindowSurface(display, eglConfig, targetHolder, null);
+                        if (eglSurface == null || eglSurface == EGL10.EGL_NO_SURFACE) {
+                            eglSurface = EGL10.EGL_NO_SURFACE;
+                            Thread.sleep(50L);
+                            continue;
+                        }
+                        boundHolder = targetHolder;
+                        egl.eglMakeCurrent(display, eglSurface, eglSurface, context);
+                        if (!contextInitialized) {
+                            renderer.onSurfaceCreated();
+                            contextInitialized = true;
+                        }
+                        sizeDirty = true;
+                    } else {
+                        egl.eglMakeCurrent(display, eglSurface, eglSurface, context);
+                    }
+
+                    if (sizeDirty) {
+                        renderer.onSurfaceChanged(curW, curH, density);
+                    }
+
+                    long frameStartNs = System.nanoTime();
+                    float dt = (frameStartNs - prevNs) / 1_000_000_000.0f;
+                    prevNs = frameStartNs;
+                    if (dt < 0.001f) dt = 0.016f;
+                    if (dt > 0.08f) dt = 0.08f;
+
+                    AppConfig snap = cfg;
+                    boolean lowPower = powerSaveMode && snap.autoBatterySaver;
+
+                    sound.poll();
+
+                    synchronized (lock) {
+                        sim.step(dt, snap, lowPower, tiltX, tiltY, homeOffsetX);
+                        boolean santaActive = sim.isSantaActive();
+                        if (!prevSantaActive && santaActive && snap.enableSleighBells && visible) {
+                            sound.playSleighBells(snap.soundVolume);
+                        }
+                        prevSantaActive = santaActive;
+                        renderer.render(sim, snap);
+                    }
+
+                    if (!egl.eglSwapBuffers(display, eglSurface)) {
+                        int err = egl.eglGetError();
+                        if (err == 0x300E) { // EGL_CONTEXT_LOST
+                            egl.eglMakeCurrent(display, EGL10.EGL_NO_SURFACE, EGL10.EGL_NO_SURFACE, EGL10.EGL_NO_CONTEXT);
+                            egl.eglDestroySurface(display, eglSurface);
+                            egl.eglDestroyContext(display, context);
+                            eglSurface = EGL10.EGL_NO_SURFACE;
+                            context = EGL10.EGL_NO_CONTEXT;
+                            boundHolder = null;
+                            contextInitialized = false;
+                            continue;
+                        }
+                    }
+
+                    int fps = lowPower ? Math.min(24, snap.targetFps) : snap.targetFps;
+                    long targetFrameMs = Math.max(15L, 1000L / Math.max(15, fps));
+                    long elapsedMs = (System.nanoTime() - frameStartNs) / 1_000_000L;
+                    long sleepMs = targetFrameMs - elapsedMs;
+                    if (sleepMs > 1L) {
+                        Thread.sleep(sleepMs);
+                    }
+                }
+            } catch (InterruptedException ignored) {
+            } finally {
+                if (display != EGL10.EGL_NO_DISPLAY) {
+                    egl.eglMakeCurrent(display, EGL10.EGL_NO_SURFACE, EGL10.EGL_NO_SURFACE, EGL10.EGL_NO_CONTEXT);
+                    if (eglSurface != EGL10.EGL_NO_SURFACE) egl.eglDestroySurface(display, eglSurface);
+                    if (context != EGL10.EGL_NO_CONTEXT) egl.eglDestroyContext(display, context);
+                    egl.eglTerminate(display);
+                }
+            }
+        }
+    }
+}
