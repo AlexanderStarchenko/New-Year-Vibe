@@ -45,9 +45,10 @@ public final class MainActivity extends Activity {
     private SeekBar sbIntensity, sbWind, sbFlakeSize, sbPile, sbDepth3d, sbFrost, sbVolume;
     private TextView lblIntensity, lblWind, lblFlakeSize, lblPile, lblDepth3d, lblFrost, lblVolume;
     private Switch sw3dTilt, swTouch, swFrostCorners, swGarlands, swMountains,
-            swSanta, swWindGusts, swSparkles, swBatterySaver, swFireplace;
+            swSanta, swWindGusts, swSparkles, swBatterySaver, swFireplace, swShakeBells;
     private Spinner spTheme, spFps;
 
+    private Button btnSceneForest, btnSceneTree;
     private TextView txtUpdateStatus;
     private ProgressBar progressUpdate;
     private Button btnCheckUpdates;
@@ -97,7 +98,11 @@ public final class MainActivity extends Activity {
     protected void onResume() {
         super.onResume();
         activityVisible = true;
+        UpdateManager.resumePendingInstallIfAllowed(this);
         previewSound.update(this, cfg.enableFireplaceSound, true, cfg.soundVolume);
+        if (cfg.enableShakeBells && cfg.soundVolume > 0) {
+            previewSound.preloadShakeBells(this);
+        }
     }
 
     @Override
@@ -136,11 +141,48 @@ public final class MainActivity extends Activity {
         row.addView(titleCol, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.0f));
         card.addView(row);
 
+        TextView sceneLbl = makeSubtitle("Выбор сцены обоев:", 13);
+        LinearLayout.LayoutParams lpSceneLbl = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lpSceneLbl.topMargin = dp(12);
+        lpSceneLbl.bottomMargin = dp(6);
+        card.addView(sceneLbl, lpSceneLbl);
+
+        LinearLayout sceneRow = new LinearLayout(this);
+        sceneRow.setOrientation(LinearLayout.HORIZONTAL);
+
+        btnSceneForest = makeSecondaryButton("Зимний лес");
+        btnSceneForest.setTextSize(13);
+        btnSceneForest.setOnClickListener(v -> {
+            cfg.scene = AppConfig.SCENE_FOREST;
+            cfg.clamp();
+            ConfigStore.save(this, cfg);
+            ConfigStore.setLastAppliedService(this, "forest");
+            updateSceneButtons();
+        });
+        LinearLayout.LayoutParams lpSf = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.0f);
+        lpSf.rightMargin = dp(6);
+        sceneRow.addView(btnSceneForest, lpSf);
+
+        btnSceneTree = makeSecondaryButton("Новогодняя ёлка");
+        btnSceneTree.setTextSize(13);
+        btnSceneTree.setOnClickListener(v -> {
+            cfg.scene = AppConfig.SCENE_TREE;
+            cfg.clamp();
+            ConfigStore.save(this, cfg);
+            ConfigStore.setLastAppliedService(this, "tree");
+            updateSceneButtons();
+        });
+        LinearLayout.LayoutParams lpSt = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.0f);
+        lpSt.leftMargin = dp(6);
+        sceneRow.addView(btnSceneTree, lpSt);
+        card.addView(sceneRow);
+
         Button btnApply = makePrimaryButton("Установить живые обои", Color.rgb(34, 134, 224));
         btnApply.setOnClickListener(v -> openLiveWallpaperChooser());
         LinearLayout.LayoutParams lpApply = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        lpApply.topMargin = dp(14);
+        lpApply.topMargin = dp(10);
         card.addView(btnApply, lpApply);
 
         LinearLayout actions = new LinearLayout(this);
@@ -166,6 +208,20 @@ public final class MainActivity extends Activity {
 
         card.addView(actions, lpAct);
         root.addView(card, cardLayoutParams());
+    }
+
+    private void updateSceneButtons() {
+        boolean isTree = (cfg != null && cfg.scene == AppConfig.SCENE_TREE);
+        if (btnSceneForest != null) {
+            btnSceneForest.setBackground(makeRoundedRect(
+                    isTree ? Color.rgb(32, 48, 78) : Color.rgb(36, 126, 206), dp(10)));
+            btnSceneForest.setTextColor(isTree ? Color.rgb(196, 212, 236) : Color.WHITE);
+        }
+        if (btnSceneTree != null) {
+            btnSceneTree.setBackground(makeRoundedRect(
+                    isTree ? Color.rgb(36, 146, 88) : Color.rgb(32, 48, 78), dp(10)));
+            btnSceneTree.setTextColor(isTree ? Color.WHITE : Color.rgb(196, 212, 236));
+        }
     }
 
     private void buildSnowAnd3dCard(LinearLayout root) {
@@ -262,6 +318,7 @@ public final class MainActivity extends Activity {
         card.addView(makeSectionHeader("Уютный звук (на рабочем столе и при настройке)"));
 
         swFireplace = addSwitchRow(card, "Тихий треск камина");
+        swShakeBells = addSwitchRow(card, "Колокольчики при встряхивании телефона");
 
         SeekRow rVol = addSeekRow(card, "Громкость", 0, 100);
         sbVolume = rVol.seek; lblVolume = rVol.value;
@@ -354,9 +411,12 @@ public final class MainActivity extends Activity {
 
     private void openLiveWallpaperChooser() {
         try {
+            Class<?> serviceCls = (cfg != null && cfg.scene == AppConfig.SCENE_TREE)
+                    ? ChristmasTreeWallpaperService.class
+                    : NewYearWallpaperService.class;
             Intent intent = new Intent(WallpaperManager.ACTION_CHANGE_LIVE_WALLPAPER);
             intent.putExtra(WallpaperManager.EXTRA_LIVE_WALLPAPER_COMPONENT,
-                    new ComponentName(this, NewYearWallpaperService.class));
+                    new ComponentName(this, serviceCls));
             startActivity(intent);
         } catch (Throwable t) {
             try {
@@ -549,6 +609,7 @@ public final class MainActivity extends Activity {
         swSparkles.setChecked(cfg.enableSparkles);
         swBatterySaver.setChecked(cfg.autoBatterySaver);
         swFireplace.setChecked(cfg.enableFireplaceSound);
+        swShakeBells.setChecked(cfg.enableShakeBells);
 
         int themeIdx = Math.max(0, Math.min(2, cfg.theme));
         spTheme.setSelection(themeIdx, false);
@@ -556,8 +617,12 @@ public final class MainActivity extends Activity {
         spFps.setSelection(fpsIdx, false);
 
         updateValueLabels();
+        updateSceneButtons();
         syncingUi = false;
         previewSound.update(this, cfg.enableFireplaceSound, activityVisible, cfg.soundVolume);
+        if (activityVisible && cfg.enableShakeBells && cfg.soundVolume > 0) {
+            previewSound.preloadShakeBells(this);
+        }
         spFps.post(() -> {
             if (spinnerSyncToken == token) {
                 syncingSpinners = false;
@@ -567,6 +632,7 @@ public final class MainActivity extends Activity {
 
     private void applyUiToConfig() {
         if (syncingUi) return;
+        boolean bellsTurnedOn = !cfg.enableShakeBells && swShakeBells.isChecked();
 
         cfg.intensity = sbIntensity.getProgress() / 100.0f;
         cfg.windStrength = (sbWind.getProgress() - 100) / 100.0f;
@@ -586,6 +652,7 @@ public final class MainActivity extends Activity {
         cfg.enableSparkles = swSparkles.isChecked();
         cfg.autoBatterySaver = swBatterySaver.isChecked();
         cfg.enableFireplaceSound = swFireplace.isChecked();
+        cfg.enableShakeBells = swShakeBells.isChecked();
 
         if (!syncingSpinners) {
             cfg.theme = spTheme.getSelectedItemPosition();
@@ -597,6 +664,9 @@ public final class MainActivity extends Activity {
         updateValueLabels();
         ConfigStore.save(this, cfg);
         previewSound.update(this, cfg.enableFireplaceSound, activityVisible, cfg.soundVolume);
+        if (bellsTurnedOn && activityVisible && cfg.soundVolume > 0) {
+            previewSound.playShakeBells(this, cfg.soundVolume, 0.85f);
+        }
     }
 
     private void updateValueLabels() {
@@ -843,6 +913,14 @@ public final class MainActivity extends Activity {
         b.setBackground(bg);
         b.setPadding(dp(10), dp(10), dp(10), dp(10));
         return b;
+    }
+
+    private GradientDrawable makeRoundedRect(int color, int radiusPx) {
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(color);
+        bg.setCornerRadius(radiusPx);
+        bg.setStroke(dp(1), Color.rgb(74, 110, 168));
+        return bg;
     }
 
     private int dp(int v) {

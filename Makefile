@@ -20,6 +20,7 @@ RES_OBJ := $(WIN_OBJ_DIR)/resources.o
 
 ANDROID_CORE_SRCS := \
 	android/src/com/alexanderstarchenko/newyearvibe/AppConfig.java \
+	android/src/com/alexanderstarchenko/newyearvibe/ShakeDetector.java \
 	android/src/com/alexanderstarchenko/newyearvibe/SnowSim3D.java \
 	android/src/com/alexanderstarchenko/newyearvibe/UpdateLogic.java
 ANDROID_TEST_SRC := android/tests/TestAndroidCore.java

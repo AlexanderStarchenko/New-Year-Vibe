@@ -26,7 +26,15 @@ import javax.microedition.khronos.egl.EGLDisplay;
 import javax.microedition.khronos.egl.EGLSurface;
 import javax.microedition.khronos.opengles.GL10;
 
-public final class NewYearWallpaperService extends WallpaperService {
+public class NewYearWallpaperService extends WallpaperService {
+    protected int getServiceDefaultScene() {
+        return AppConfig.SCENE_FOREST;
+    }
+
+    protected String getServiceTag() {
+        return "forest";
+    }
+
     @Override
     public Engine onCreateEngine() {
         return new NewYearEngine();
@@ -38,6 +46,7 @@ public final class NewYearWallpaperService extends WallpaperService {
         private final SnowSim3D sim = new SnowSim3D();
         private final NewYearRenderer3D renderer = new NewYearRenderer3D();
         private final SoundEngineAndroid sound = new SoundEngineAndroid();
+        private final ShakeDetector shakeDetector = new ShakeDetector();
 
         private final Object lock = new Object();
         private Thread renderThread;
@@ -63,6 +72,7 @@ public final class NewYearWallpaperService extends WallpaperService {
 
         private SensorManager sensorManager;
         private Sensor tiltSensor;
+        private Sensor shakeSensor;
         private PowerManager powerManager;
         private BroadcastReceiver powerReceiver;
 
@@ -96,6 +106,20 @@ public final class NewYearWallpaperService extends WallpaperService {
             SharedPreferences prefs = ConfigStore.prefs(NewYearWallpaperService.this);
             prefs.registerOnSharedPreferenceChangeListener(this);
             cfg = ConfigStore.load(NewYearWallpaperService.this);
+            if (!isPreview()) {
+                String curTag = getServiceTag();
+                String prevTag = ConfigStore.getLastAppliedService(NewYearWallpaperService.this);
+                if (!curTag.equals(prevTag)) {
+                    if ("tree".equals(curTag)) {
+                        cfg.scene = AppConfig.SCENE_TREE;
+                        ConfigStore.save(NewYearWallpaperService.this, cfg);
+                    } else if ("tree".equals(prevTag)) {
+                        cfg.scene = AppConfig.SCENE_FOREST;
+                        ConfigStore.save(NewYearWallpaperService.this, cfg);
+                    }
+                    ConfigStore.setLastAppliedService(NewYearWallpaperService.this, curTag);
+                }
+            }
             lastResetNonce = prefs.getLong(ConfigStore.KEY_RESET_SNOW_NONCE, 0L);
             sim.resetSnow(cfg);
 
@@ -104,6 +128,10 @@ public final class NewYearWallpaperService extends WallpaperService {
                 tiltSensor = sensorManager.getDefaultSensor(Sensor.TYPE_GRAVITY);
                 if (tiltSensor == null) {
                     tiltSensor = sensorManager.getDefaultSensor(Sensor.TYPE_ACCELEROMETER);
+                }
+                shakeSensor = sensorManager.getDefaultSensor(Sensor.TYPE_LINEAR_ACCELERATION);
+                if (shakeSensor == null) {
+                    shakeSensor = sensorManager.getDefaultSensor(Sensor.TYPE_ACCELEROMETER);
                 }
             }
 
@@ -196,6 +224,9 @@ public final class NewYearWallpaperService extends WallpaperService {
             AppConfig snap = cfg;
             if (snap != null) {
                 sound.update(NewYearWallpaperService.this, snap.enableFireplaceSound, visible, snap.soundVolume);
+                if (visible && snap.enableShakeBells && snap.soundVolume > 0) {
+                    sound.preloadShakeBells(NewYearWallpaperService.this);
+                }
             }
         }
 
@@ -248,6 +279,9 @@ public final class NewYearWallpaperService extends WallpaperService {
                 cfg = loaded;
                 updateSensorRegistration();
                 sound.update(NewYearWallpaperService.this, loaded.enableFireplaceSound, visible, loaded.soundVolume);
+                if (visible && loaded.enableShakeBells && loaded.soundVolume > 0) {
+                    sound.preloadShakeBells(NewYearWallpaperService.this);
+                }
                 synchronized (lock) {
                     sim.notifyActivity();
                     lock.notifyAll();
@@ -265,40 +299,57 @@ public final class NewYearWallpaperService extends WallpaperService {
 
         @Override
         public void onSensorChanged(SensorEvent event) {
-            if (event == null || event.values == null || event.values.length < 2) return;
+            if (event == null || event.sensor == null || event.values == null || event.values.length < 2) return;
             AppConfig snap = cfg;
-            if (snap != null && !snap.enable3dTilt) {
-                tiltX = 0.0f;
-                tiltY = 0.0f;
-                return;
+            int type = event.sensor.getType();
+            boolean powerSave = (snap != null) && powerSaveMode && snap.autoBatterySaver;
+
+            if (type == Sensor.TYPE_GRAVITY || type == Sensor.TYPE_ACCELEROMETER) {
+                if (snap == null || !snap.enable3dTilt || powerSave) {
+                    tiltX = 0.0f;
+                    tiltY = 0.0f;
+                } else {
+                    float ax = event.values[0];
+                    float ay = event.values[1];
+                    float rx;
+                    float ry;
+                    switch (displayRotation) {
+                        case Surface.ROTATION_90:
+                            rx = ay;
+                            ry = ax;
+                            break;
+                        case Surface.ROTATION_180:
+                            rx = ax;
+                            ry = -ay;
+                            break;
+                        case Surface.ROTATION_270:
+                            rx = -ay;
+                            ry = -ax;
+                            break;
+                        case Surface.ROTATION_0:
+                        default:
+                            rx = -ax;
+                            ry = ay;
+                            break;
+                    }
+                    float gx = Math.max(-1.0f, Math.min(1.0f, rx / 7.5f));
+                    float gy = Math.max(-1.0f, Math.min(1.0f, (ry - 4.5f) / 7.5f));
+                    tiltX = tiltX * 0.78f + gx * 0.22f;
+                    tiltY = tiltY * 0.78f + gy * 0.22f;
+                }
             }
-            float ax = event.values[0];
-            float ay = event.values[1];
-            float rx;
-            float ry;
-            switch (displayRotation) {
-                case Surface.ROTATION_90:
-                    rx = ay;
-                    ry = ax;
-                    break;
-                case Surface.ROTATION_180:
-                    rx = ax;
-                    ry = -ay;
-                    break;
-                case Surface.ROTATION_270:
-                    rx = -ay;
-                    ry = -ax;
-                    break;
-                case Surface.ROTATION_0:
-                default:
-                    rx = -ax;
-                    ry = ay;
-                    break;
+
+            if ((type == Sensor.TYPE_LINEAR_ACCELERATION || type == Sensor.TYPE_ACCELEROMETER)
+                    && event.values.length >= 3
+                    && visible && snap != null && snap.enableShakeBells && snap.soundVolume > 0 && !powerSave) {
+                long nowMs = android.os.SystemClock.elapsedRealtime();
+                float strength = (type == Sensor.TYPE_LINEAR_ACCELERATION)
+                        ? shakeDetector.onLinearAccel(event.values[0], event.values[1], event.values[2], nowMs)
+                        : shakeDetector.onRawAccelerometer(event.values[0], event.values[1], event.values[2], nowMs);
+                if (strength > 0.0f) {
+                    sound.playShakeBells(NewYearWallpaperService.this, snap.soundVolume, strength);
+                }
             }
-            float gx = Math.max(-1.0f, Math.min(1.0f, rx / 7.5f));
-            float gy = Math.max(-1.0f, Math.min(1.0f, (ry - 4.5f) / 7.5f));
-            tiltX = tiltX * 0.78f + gx * 0.22f;
-            tiltY = tiltY * 0.78f + gy * 0.22f;
         }
 
         @Override
@@ -337,17 +388,29 @@ public final class NewYearWallpaperService extends WallpaperService {
 
         private void updateSensorRegistration() {
             AppConfig snap = cfg;
-            boolean needSensor = visible && snap != null && snap.enable3dTilt
-                    && !(powerSaveMode && snap.autoBatterySaver);
+            boolean powerSave = (snap != null) && powerSaveMode && snap.autoBatterySaver;
+            boolean needTilt = visible && snap != null && snap.enable3dTilt && !powerSave;
+            boolean needShake = visible && snap != null && snap.enableShakeBells
+                    && snap.soundVolume > 0 && !powerSave;
             if (sensorManager != null) {
                 sensorManager.unregisterListener(this);
-                if (needSensor && tiltSensor != null) {
-                    sensorManager.registerListener(this, tiltSensor, SensorManager.SENSOR_DELAY_UI);
+                if (needTilt && needShake && tiltSensor != null && tiltSensor == shakeSensor) {
+                    sensorManager.registerListener(this, tiltSensor, SensorManager.SENSOR_DELAY_GAME);
+                } else {
+                    if (needTilt && tiltSensor != null) {
+                        sensorManager.registerListener(this, tiltSensor, SensorManager.SENSOR_DELAY_UI);
+                    }
+                    if (needShake && shakeSensor != null) {
+                        sensorManager.registerListener(this, shakeSensor, SensorManager.SENSOR_DELAY_GAME);
+                    }
                 }
             }
-            if (!needSensor) {
+            if (!needTilt) {
                 tiltX = 0.0f;
                 tiltY = 0.0f;
+            }
+            if (!needShake) {
+                shakeDetector.reset();
             }
         }
 
@@ -462,10 +525,11 @@ public final class NewYearWallpaperService extends WallpaperService {
 
                     AppConfig snap = cfg;
                     boolean lowPower = powerSaveMode && snap.autoBatterySaver;
+                    int activeScene = isPreview() ? getServiceDefaultScene() : snap.scene;
 
                     synchronized (lock) {
                         sim.step(dt, snap, lowPower, tiltX, tiltY, homeOffsetX);
-                        renderer.render(sim, snap);
+                        renderer.render(sim, snap, activeScene);
                     }
 
                     if (!egl.eglSwapBuffers(display, eglSurface)) {

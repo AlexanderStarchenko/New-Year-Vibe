@@ -3,6 +3,10 @@ package com.alexanderstarchenko.newyearvibe;
 import java.util.Locale;
 
 public final class AppConfig {
+    public static final int SCENE_FOREST = 0;
+    public static final int SCENE_TREE = 1;
+
+    public int scene = SCENE_FOREST;
     public float intensity = 0.60f;
     public float windStrength = 0.15f;
     public float flakeSize = 1.0f;
@@ -25,6 +29,7 @@ public final class AppConfig {
     public boolean autoBatterySaver = true;
 
     public boolean enableFireplaceSound = false;
+    public boolean enableShakeBells = true;
     public int soundVolume = 35;
 
     public AppConfig() {
@@ -32,6 +37,7 @@ public final class AppConfig {
 
     public AppConfig copy() {
         AppConfig c = new AppConfig();
+        c.scene = scene;
         c.intensity = intensity;
         c.windStrength = windStrength;
         c.flakeSize = flakeSize;
@@ -50,11 +56,13 @@ public final class AppConfig {
         c.targetFps = targetFps;
         c.autoBatterySaver = autoBatterySaver;
         c.enableFireplaceSound = enableFireplaceSound;
+        c.enableShakeBells = enableShakeBells;
         c.soundVolume = soundVolume;
         return c;
     }
 
     public void clamp() {
+        scene = Math.max(SCENE_FOREST, Math.min(SCENE_TREE, scene));
         intensity = clampF(intensity, 0.05f, 1.0f);
         windStrength = clampF(windStrength, -1.0f, 1.0f);
         flakeSize = clampF(flakeSize, 0.5f, 2.0f);
@@ -101,6 +109,7 @@ public final class AppConfig {
         clamp();
         StringBuilder sb = new StringBuilder(512);
         sb.append("{\n");
+        appendInt(sb, "scene", scene, true);
         appendFloat(sb, "intensity", intensity, true);
         appendFloat(sb, "windStrength", windStrength, true);
         appendFloat(sb, "flakeSize", flakeSize, true);
@@ -119,6 +128,7 @@ public final class AppConfig {
         appendInt(sb, "targetFps", targetFps, true);
         appendBool(sb, "autoBatterySaver", autoBatterySaver, true);
         appendBool(sb, "enableFireplaceSound", enableFireplaceSound, true);
+        appendBool(sb, "enableShakeBells", enableShakeBells, true);
         appendInt(sb, "soundVolume", soundVolume, false);
         sb.append("}\n");
         return sb.toString();
@@ -139,7 +149,8 @@ public final class AppConfig {
             if (colon <= 0) continue;
             String key = stripQuotes(entry.substring(0, colon).trim());
             String val = stripQuotes(entry.substring(colon + 1).trim());
-            if ("intensity".equals(key)) cfg.intensity = parseFloat(val, cfg.intensity);
+            if ("scene".equals(key)) cfg.scene = parseInt(val, cfg.scene);
+            else if ("intensity".equals(key)) cfg.intensity = parseFloat(val, cfg.intensity);
             else if ("windStrength".equals(key)) cfg.windStrength = parseFloat(val, cfg.windStrength);
             else if ("flakeSize".equals(key)) cfg.flakeSize = parseFloat(val, cfg.flakeSize);
             else if ("maxBottomPileFrac".equals(key)) cfg.maxBottomPileFrac = parseFloat(val, cfg.maxBottomPileFrac);
@@ -157,6 +168,7 @@ public final class AppConfig {
             else if ("targetFps".equals(key)) cfg.targetFps = parseInt(val, cfg.targetFps);
             else if ("autoBatterySaver".equals(key)) cfg.autoBatterySaver = parseBool(val, cfg.autoBatterySaver);
             else if ("enableFireplaceSound".equals(key)) cfg.enableFireplaceSound = parseBool(val, cfg.enableFireplaceSound);
+            else if ("enableShakeBells".equals(key)) cfg.enableShakeBells = parseBool(val, cfg.enableShakeBells);
             else if ("soundVolume".equals(key)) cfg.soundVolume = parseInt(val, cfg.soundVolume);
         }
         cfg.clamp();

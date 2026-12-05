@@ -1,20 +1,28 @@
 {
   "latest": {
-    "versionCode": 1,
-    "versionName": "1.1.0",
-    "date": "2026-12-04",
+    "versionCode": 2,
+    "versionName": "1.1.1",
+    "date": "2026-12-05",
     "apkUrl": "https://raw.githubusercontent.com/AlexanderStarchenko/New-Year-Vibe/main/NewYearVibe.apk",
-    "sha256": "8d7f9a5db737fc54ddc0487969592c1102875dddeb5893e22c7bb5048c2ec08d",
-    "changelog": "3D живые обои для Android: объёмный снегопад, параллакс, тонкая интерактивная прослойка снега с перекатыванием от наклона, живой треск костра (AudioTrack) и звон бубенчиков."
+    "sha256": "efb6904b2bfb8cd1dac7cb0cbdbee0b7a4e6aa32132bb7ff788b79d58583d136",
+    "changelog": "Новые вторые живые обои «Новогодняя ёлка» со звёздочкой, шарами, мишурой, подарками и белыми зайчиками, улучшенный Санта-Клаус и звук настоящих колокольчиков при встряхивании телефона."
   },
   "versions": [
+    {
+      "versionCode": 2,
+      "versionName": "1.1.1",
+      "date": "2026-12-05",
+      "apkUrl": "https://raw.githubusercontent.com/AlexanderStarchenko/New-Year-Vibe/main/NewYearVibe.apk",
+      "sha256": "efb6904b2bfb8cd1dac7cb0cbdbee0b7a4e6aa32132bb7ff788b79d58583d136",
+      "changelog": "Новогодняя ёлка 3D, улучшенный Санта, подарки, зайчики и колокольчики при встряхивании."
+    },
     {
       "versionCode": 1,
       "versionName": "1.1.0",
       "date": "2026-12-04",
-      "apkUrl": "https://raw.githubusercontent.com/AlexanderStarchenko/New-Year-Vibe/main/NewYearVibe.apk",
+      "apkUrl": "https://raw.githubusercontent.com/AlexanderStarchenko/New-Year-Vibe/f2bc5cf/NewYearVibe.apk",
       "sha256": "8d7f9a5db737fc54ddc0487969592c1102875dddeb5893e22c7bb5048c2ec08d",
-      "changelog": "3D живые обои для Android: тонкая прослойка снега, живой треск костра (AudioTrack) и звон бубенчиков."
+      "changelog": "3D живые обои для Android: зимний лес, тонкая прослойка снега, живой треск костра."
     }
   ]
 }

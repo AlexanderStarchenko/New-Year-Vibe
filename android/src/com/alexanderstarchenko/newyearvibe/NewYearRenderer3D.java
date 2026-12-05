@@ -55,11 +55,12 @@ public final class NewYearRenderer3D {
     private final FloatBuffer garlandBulbBuf;
     private int garlandWireVerts = 0;
     private int garlandBulbVerts = 0;
-    private static final int MAX_BULBS = 24;
+    private static final int MAX_BULBS = 32;
     private final float[] bulbScratch = new float[MAX_BULBS * 6];
 
     private final FloatBuffer santaTriBuf;
-    private final float[] santaTriScratch = new float[120 * 6]; // x, y, r, g, b, a
+    private final float[] santaTriScratch = new float[1800 * 6]; // x, y, r, g, b, a
+    private final ChristmasTreeRenderer3D treeRenderer = new ChristmasTreeRenderer3D();
 
     public NewYearRenderer3D() {
         quadBuf = allocFloatBuffer(4 * 2);
@@ -83,7 +84,7 @@ public final class NewYearRenderer3D {
         garlandBulbBuf = allocFloatBuffer(MAX_BULBS * 6);
         buildGarlandWireMesh();
 
-        santaTriBuf = allocFloatBuffer(120 * 6);
+        santaTriBuf = allocFloatBuffer(1800 * 6);
     }
 
     private static FloatBuffer allocFloatBuffer(int floatCount) {
@@ -261,6 +262,8 @@ public final class NewYearRenderer3D {
         } else {
             aFrostPos = uFrostIntensity = uFrostTheme = uFrostAspect = -1;
         }
+
+        treeRenderer.onSurfaceCreated();
     }
 
     public void onSurfaceChanged(int w, int h, float density) {
@@ -273,6 +276,11 @@ public final class NewYearRenderer3D {
 
     public void render(SnowSim3D sim, AppConfig cfg) {
         if (sim == null || cfg == null) return;
+        render(sim, cfg, cfg.scene);
+    }
+
+    public void render(SnowSim3D sim, AppConfig cfg, int activeScene) {
+        if (sim == null || cfg == null) return;
 
         final float time = sim.getTimeSec();
         final float camX = sim.getCamX();
@@ -282,7 +290,7 @@ public final class NewYearRenderer3D {
         GLES20.glClearColor(0.03f, 0.06f, 0.14f, 1.0f);
         GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT);
 
-        // 1. Sky + Stars + Aurora
+        // 1. Night Sky + Stars + Aurora
         if (progSky != 0 && aSkyPos >= 0) {
             GLES20.glUseProgram(progSky);
             int skyPos = setQuadAttrib(aSkyPos);
@@ -294,88 +302,81 @@ public final class NewYearRenderer3D {
             GLES20.glDisableVertexAttribArray(skyPos);
         }
 
-        // 2. 3D Parallax Mountains & Pine Forest
-        if (cfg.enableMountains && progMtn != 0 && aMtnPosShade >= 0) {
-            GLES20.glUseProgram(progMtn);
+        if (activeScene == AppConfig.SCENE_TREE) {
+            // 2a. Night snowy clearing behind tree & Santa
+            treeRenderer.renderClearing(time, theme, camX, camY, aspect);
 
-            // Back ridge
-            if (theme == 1) {
-                GLES20.glUniform3f(uMtnTopColor, 0.16f, 0.34f, 0.42f);
-                GLES20.glUniform3f(uMtnBotColor, 0.04f, 0.12f, 0.18f);
-            } else if (theme == 2) {
-                GLES20.glUniform3f(uMtnTopColor, 0.34f, 0.28f, 0.32f);
-                GLES20.glUniform3f(uMtnBotColor, 0.12f, 0.08f, 0.14f);
-            } else {
-                GLES20.glUniform3f(uMtnTopColor, 0.24f, 0.36f, 0.56f);
-                GLES20.glUniform3f(uMtnBotColor, 0.07f, 0.13f, 0.25f);
+            // 2b. High-detail Santa Sleigh flying across upper night sky
+            if (cfg.enableSantaSleigh && sim.isSantaActive()) {
+                drawSanta(sim, time, camX, camY);
             }
-            GLES20.glUniform2f(uMtnOffset, -camX * 0.18f, -camY * 0.08f);
-            drawMtnBuffer(mtnBackBuf, mtnBackVerts, GLES20.GL_TRIANGLE_STRIP);
 
-            // Front ridge
-            if (theme == 1) {
-                GLES20.glUniform3f(uMtnTopColor, 0.11f, 0.26f, 0.32f);
-                GLES20.glUniform3f(uMtnBotColor, 0.02f, 0.07f, 0.11f);
-            } else if (theme == 2) {
-                GLES20.glUniform3f(uMtnTopColor, 0.24f, 0.19f, 0.22f);
-                GLES20.glUniform3f(uMtnBotColor, 0.07f, 0.04f, 0.08f);
-            } else {
-                GLES20.glUniform3f(uMtnTopColor, 0.15f, 0.25f, 0.42f);
-                GLES20.glUniform3f(uMtnBotColor, 0.04f, 0.08f, 0.17f);
+            // 2c. Far/mid snowflakes falling behind the Christmas tree
+            int backCount = sim.fillVertexBufferRange(snowScratch, cfg, 1.15f, 10.0f);
+            drawSnowVertices(backCount, time, theme, cfg.enableSparkles);
+
+            // 2d. Volumetric 3D Christmas Tree, tinsel, lights, baubles, star, gifts & bunnies
+            treeRenderer.renderTreeForeground(
+                    time, theme, camX, camY, aspect, dpiScale, maxPointSize, cfg.enableSparkles);
+
+            // 2e. Foreground bokeh snowflakes drifting in front of the tree
+            int frontCount = sim.fillVertexBufferRange(snowScratch, cfg, 0.0f, 1.15f);
+            drawSnowVertices(frontCount, time, theme, cfg.enableSparkles);
+        } else {
+            // 2. 3D Parallax Mountains & Pine Forest
+            if (cfg.enableMountains && progMtn != 0 && aMtnPosShade >= 0) {
+                GLES20.glUseProgram(progMtn);
+
+                // Back ridge
+                if (theme == 1) {
+                    GLES20.glUniform3f(uMtnTopColor, 0.16f, 0.34f, 0.42f);
+                    GLES20.glUniform3f(uMtnBotColor, 0.04f, 0.12f, 0.18f);
+                } else if (theme == 2) {
+                    GLES20.glUniform3f(uMtnTopColor, 0.34f, 0.28f, 0.32f);
+                    GLES20.glUniform3f(uMtnBotColor, 0.12f, 0.08f, 0.14f);
+                } else {
+                    GLES20.glUniform3f(uMtnTopColor, 0.24f, 0.36f, 0.56f);
+                    GLES20.glUniform3f(uMtnBotColor, 0.07f, 0.13f, 0.25f);
+                }
+                GLES20.glUniform2f(uMtnOffset, -camX * 0.18f, -camY * 0.08f);
+                drawMtnBuffer(mtnBackBuf, mtnBackVerts, GLES20.GL_TRIANGLE_STRIP);
+
+                // Front ridge
+                if (theme == 1) {
+                    GLES20.glUniform3f(uMtnTopColor, 0.11f, 0.26f, 0.32f);
+                    GLES20.glUniform3f(uMtnBotColor, 0.02f, 0.07f, 0.11f);
+                } else if (theme == 2) {
+                    GLES20.glUniform3f(uMtnTopColor, 0.24f, 0.19f, 0.22f);
+                    GLES20.glUniform3f(uMtnBotColor, 0.07f, 0.04f, 0.08f);
+                } else {
+                    GLES20.glUniform3f(uMtnTopColor, 0.15f, 0.25f, 0.42f);
+                    GLES20.glUniform3f(uMtnBotColor, 0.04f, 0.08f, 0.17f);
+                }
+                GLES20.glUniform2f(uMtnOffset, -camX * 0.36f, -camY * 0.14f);
+                drawMtnBuffer(mtnFrontBuf, mtnFrontVerts, GLES20.GL_TRIANGLE_STRIP);
+
+                // Pine silhouettes
+                GLES20.glUniform3f(uMtnTopColor, 0.12f, 0.24f, 0.26f);
+                GLES20.glUniform3f(uMtnBotColor, 0.02f, 0.06f, 0.10f);
+                GLES20.glUniform2f(uMtnOffset, -camX * 0.55f, -camY * 0.18f);
+                drawMtnBuffer(pineBuf, pineVerts, GLES20.GL_TRIANGLES);
             }
-            GLES20.glUniform2f(uMtnOffset, -camX * 0.36f, -camY * 0.14f);
-            drawMtnBuffer(mtnFrontBuf, mtnFrontVerts, GLES20.GL_TRIANGLE_STRIP);
 
-            // Pine silhouettes
-            GLES20.glUniform3f(uMtnTopColor, 0.12f, 0.24f, 0.26f);
-            GLES20.glUniform3f(uMtnBotColor, 0.02f, 0.06f, 0.10f);
-            GLES20.glUniform2f(uMtnOffset, -camX * 0.55f, -camY * 0.18f);
-            drawMtnBuffer(pineBuf, pineVerts, GLES20.GL_TRIANGLES);
+            // 3. Santa Sleigh + Reindeer + Golden Stardust
+            if (cfg.enableSantaSleigh && sim.isSantaActive()) {
+                drawSanta(sim, time, camX, camY);
+            }
         }
 
-        // 3. Santa Sleigh + Reindeer + Golden Stardust
-        if (cfg.enableSantaSleigh && sim.isSantaActive()) {
-            drawSanta(sim, time, camX, camY);
-        }
-
-        // 4. Bottom Snow Pile
+        // Bottom thin snow layer
         if (progPile != 0 && aPilePosGrad >= 0) {
             drawBottomPile(sim, cfg, time, theme);
         }
 
-        // 5. 3D Volumetric Snowflakes (1 draw call)
-        int flakeCount = sim.fillVertexBuffer(snowScratch, cfg);
-        if (flakeCount > 0 && progSnow != 0 && aSnowPosDepth >= 0 && aSnowProps >= 0 && aSnowPhase >= 0) {
-            snowBuf.clear();
-            snowBuf.put(snowScratch, 0, flakeCount * SnowSim3D.FLOATS_PER_FLAKE);
-            snowBuf.position(0);
-
-            GLES20.glUseProgram(progSnow);
-            int stride = SnowSim3D.FLOATS_PER_FLAKE * 4;
-
-            GLES20.glEnableVertexAttribArray(aSnowPosDepth);
-            snowBuf.position(0);
-            GLES20.glVertexAttribPointer(aSnowPosDepth, 3, GLES20.GL_FLOAT, false, stride, snowBuf);
-
-            GLES20.glEnableVertexAttribArray(aSnowProps);
-            snowBuf.position(3);
-            GLES20.glVertexAttribPointer(aSnowProps, 4, GLES20.GL_FLOAT, false, stride, snowBuf);
-
-            GLES20.glEnableVertexAttribArray(aSnowPhase);
-            snowBuf.position(7);
-            GLES20.glVertexAttribPointer(aSnowPhase, 1, GLES20.GL_FLOAT, false, stride, snowBuf);
-
-            GLES20.glUniform1f(uSnowTime, time);
-            GLES20.glUniform1f(uSnowDpiScale, dpiScale);
-            GLES20.glUniform1f(uSnowMaxPointSize, maxPointSize);
-            GLES20.glUniform1f(uSnowTheme, (float) theme);
-            GLES20.glUniform1f(uSnowEnableSparkles, cfg.enableSparkles ? 1.0f : 0.0f);
-
-            GLES20.glDrawArrays(GLES20.GL_POINTS, 0, flakeCount);
-
-            GLES20.glDisableVertexAttribArray(aSnowPosDepth);
-            GLES20.glDisableVertexAttribArray(aSnowProps);
-            GLES20.glDisableVertexAttribArray(aSnowPhase);
+        if (activeScene != AppConfig.SCENE_TREE) {
+            // 5. 3D Volumetric Snowflakes (1 draw call)
+            int flakeCount = sim.fillVertexBuffer(snowScratch, cfg);
+            drawSnowVertices(flakeCount, time, theme, cfg.enableSparkles);
         }
 
         // 6. Top Festive Garland (below status bar)
@@ -393,6 +394,41 @@ public final class NewYearRenderer3D {
             GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4);
             GLES20.glDisableVertexAttribArray(frostPos);
         }
+    }
+
+    private void drawSnowVertices(int flakeCount, float time, int theme, boolean enableSparkles) {
+        if (flakeCount <= 0 || progSnow == 0 || aSnowPosDepth < 0 || aSnowProps < 0 || aSnowPhase < 0) return;
+
+        snowBuf.clear();
+        snowBuf.put(snowScratch, 0, flakeCount * SnowSim3D.FLOATS_PER_FLAKE);
+        snowBuf.position(0);
+
+        GLES20.glUseProgram(progSnow);
+        int stride = SnowSim3D.FLOATS_PER_FLAKE * 4;
+
+        GLES20.glEnableVertexAttribArray(aSnowPosDepth);
+        snowBuf.position(0);
+        GLES20.glVertexAttribPointer(aSnowPosDepth, 3, GLES20.GL_FLOAT, false, stride, snowBuf);
+
+        GLES20.glEnableVertexAttribArray(aSnowProps);
+        snowBuf.position(3);
+        GLES20.glVertexAttribPointer(aSnowProps, 4, GLES20.GL_FLOAT, false, stride, snowBuf);
+
+        GLES20.glEnableVertexAttribArray(aSnowPhase);
+        snowBuf.position(7);
+        GLES20.glVertexAttribPointer(aSnowPhase, 1, GLES20.GL_FLOAT, false, stride, snowBuf);
+
+        GLES20.glUniform1f(uSnowTime, time);
+        GLES20.glUniform1f(uSnowDpiScale, dpiScale);
+        GLES20.glUniform1f(uSnowMaxPointSize, maxPointSize);
+        GLES20.glUniform1f(uSnowTheme, (float) theme);
+        GLES20.glUniform1f(uSnowEnableSparkles, enableSparkles ? 1.0f : 0.0f);
+
+        GLES20.glDrawArrays(GLES20.GL_POINTS, 0, flakeCount);
+
+        GLES20.glDisableVertexAttribArray(aSnowPosDepth);
+        GLES20.glDisableVertexAttribArray(aSnowProps);
+        GLES20.glDisableVertexAttribArray(aSnowPhase);
     }
 
     private void drawMtnBuffer(FloatBuffer buf, int vertCount, int mode) {
@@ -504,25 +540,26 @@ public final class NewYearRenderer3D {
         float sy = (sim.getSantaY() - camY * 0.35f) / sim.getSantaZ()
                 + (float) Math.sin(time * 3.8f) * 0.008f;
         float dir = sim.isSantaMovingRight() ? 1.0f : -1.0f;
-        float scX = 0.0022f * dir / Math.max(0.45f, aspect);
-        float scY = 0.0022f;
+        float scX = 0.0029f * dir / Math.max(0.45f, aspect);
+        float scY = 0.0029f;
 
-        // Stardust trail
+        // Golden stardust trail (24 twinkling points behind sleigh)
         if (progBulb != 0 && aBulbPos >= 0 && aBulbColor >= 0) {
             GLES20.glUseProgram(progBulb);
             GLES20.glUniform2f(uBulbOffset, 0.0f, 0.0f);
-            GLES20.glUniform1f(uBulbPointSize, Math.min(maxPointSize, 6.0f * dpiScale));
+            GLES20.glUniform1f(uBulbPointSize, Math.min(maxPointSize, 6.2f * dpiScale));
             GLES20.glEnableVertexAttribArray(aBulbPos);
             GLES20.glEnableVertexAttribArray(aBulbColor);
             int bi = 0;
-            for (int i = 0; i < 16; i++) {
-                float fade = 1.0f - i / 16.0f;
-                bulbScratch[bi++] = sx - dir * (0.04f + i * 0.018f);
-                bulbScratch[bi++] = sy + 0.004f + (float) Math.sin(time * 5.0f + i * 0.9f) * (0.006f + i * 0.0008f);
+            for (int i = 0; i < 24; i++) {
+                float fade = 1.0f - i / 24.0f;
+                float twinkle = 0.7f + 0.3f * (float) Math.sin(time * 7.5f + i * 1.3f);
+                bulbScratch[bi++] = sx - dir * (0.048f + i * 0.015f);
+                bulbScratch[bi++] = sy + 0.003f + (float) Math.sin(time * 5.0f + i * 0.85f) * (0.005f + i * 0.0007f);
                 bulbScratch[bi++] = 1.0f;
-                bulbScratch[bi++] = 0.88f;
-                bulbScratch[bi++] = 0.45f;
-                bulbScratch[bi++] = 0.85f * fade;
+                bulbScratch[bi++] = 0.86f + 0.10f * twinkle;
+                bulbScratch[bi++] = 0.42f + 0.25f * fade;
+                bulbScratch[bi++] = 0.90f * fade * twinkle;
             }
             garlandBulbBuf.clear();
             garlandBulbBuf.put(bulbScratch, 0, bi);
@@ -530,42 +567,127 @@ public final class NewYearRenderer3D {
             GLES20.glVertexAttribPointer(aBulbPos, 2, GLES20.GL_FLOAT, false, 24, garlandBulbBuf);
             garlandBulbBuf.position(2);
             GLES20.glVertexAttribPointer(aBulbColor, 4, GLES20.GL_FLOAT, false, 24, garlandBulbBuf);
-            GLES20.glDrawArrays(GLES20.GL_POINTS, 0, 16);
+            GLES20.glDrawArrays(GLES20.GL_POINTS, 0, 24);
             GLES20.glDisableVertexAttribArray(aBulbPos);
             GLES20.glDisableVertexAttribArray(aBulbColor);
         }
 
         if (progFlat == 0 || aFlatPos < 0 || aFlatColor < 0) return;
 
-        // Triangles for sleigh + Santa + 2 reindeer + glowing nose
         int ti = 0;
-        // Sleigh body (red)
-        ti = pushQuad(santaTriScratch, ti, sx, sy, scX, scY, -18, -11, 14, -2, 0.72f, 0.12f, 0.15f, 0.96f);
-        // Gold runner
-        ti = pushQuad(santaTriScratch, ti, sx, sy, scX, scY, -21, -14, 18, -12, 0.95f, 0.78f, 0.34f, 0.95f);
-        // Santa coat & hat
-        ti = pushTri(santaTriScratch, ti, sx, sy, scX, scY, -10, -2, 2, -2, -5, 14, 0.82f, 0.14f, 0.18f, 0.96f);
-        // White beard
-        ti = pushTri(santaTriScratch, ti, sx, sy, scX, scY, -5, 4, 1, 4, -2, 10, 0.96f, 0.97f, 1.0f, 0.96f);
 
-        // Two reindeer
-        for (int d = 0; d < 2; d++) {
+        // 1. Curved golden sleigh runners + struts
+        ti = pushThickLine(santaTriScratch, ti, sx, sy, scX, scY, -23.0f, -12.0f, -13.0f, -14.2f, 1.05f, 0.96f, 0.80f, 0.32f, 0.98f);
+        ti = pushThickLine(santaTriScratch, ti, sx, sy, scX, scY, -13.0f, -14.2f,  13.0f, -14.2f, 1.05f, 0.96f, 0.80f, 0.32f, 0.98f);
+        ti = pushThickLine(santaTriScratch, ti, sx, sy, scX, scY,  13.0f, -14.2f,  20.0f, -11.8f, 1.05f, 0.96f, 0.80f, 0.32f, 0.98f);
+        ti = pushThickLine(santaTriScratch, ti, sx, sy, scX, scY,  20.0f, -11.8f,  23.5f,  -7.5f, 0.95f, 0.98f, 0.85f, 0.40f, 0.98f);
+        ti = pushThickLine(santaTriScratch, ti, sx, sy, scX, scY,  23.5f,  -7.5f,  21.0f,  -4.8f, 0.85f, 0.98f, 0.85f, 0.40f, 0.98f);
+        // Runner struts
+        ti = pushThickLine(santaTriScratch, ti, sx, sy, scX, scY, -12.0f, -14.0f, -10.5f, -8.5f, 0.85f, 0.88f, 0.70f, 0.28f, 0.96f);
+        ti = pushThickLine(santaTriScratch, ti, sx, sy, scX, scY,   9.5f, -14.0f,  10.5f, -8.5f, 0.85f, 0.88f, 0.70f, 0.28f, 0.96f);
+
+        // 2. Toy sack behind Santa + peeking colorful presents
+        ti = pushQuad(santaTriScratch, ti, sx, sy, scX, scY, -15.5f, 4.5f, -11.2f, 9.2f, 0.20f, 0.76f, 0.42f, 0.96f);
+        ti = pushQuad(santaTriScratch, ti, sx, sy, scX, scY, -11.5f, 4.5f,  -7.2f, 8.8f, 0.25f, 0.56f, 0.95f, 0.96f);
+        ti = pushEllipse(santaTriScratch, ti, sx, sy, scX, scY, -11.5f, 0.5f, 6.2f, 6.2f, 10, 0.46f, 0.28f, 0.16f, 0.98f);
+        ti = pushQuad(santaTriScratch, ti, sx, sy, scX, scY, -13.5f, 5.2f, -9.2f, 6.6f, 0.94f, 0.76f, 0.28f, 0.98f);
+
+        // 3. Sculpted 3D crimson sleigh body & backrest + gold trim
+        ti = pushTri(santaTriScratch, ti, sx, sy, scX, scY, -21.0f,  5.5f, -17.5f, -9.5f, -12.5f, -9.5f, 0.66f, 0.10f, 0.14f, 0.98f);
+        ti = pushTri(santaTriScratch, ti, sx, sy, scX, scY, -21.0f,  5.5f, -12.5f, -9.5f, -14.0f,  3.8f, 0.78f, 0.13f, 0.17f, 0.98f);
+        ti = pushQuad(santaTriScratch, ti, sx, sy, scX, scY, -15.0f, -9.8f,  13.5f, -2.5f, 0.76f, 0.12f, 0.16f, 0.98f);
+        // Sleigh front curved prow
+        ti = pushTri(santaTriScratch, ti, sx, sy, scX, scY,  13.5f, -9.8f,  18.5f, -6.5f,  17.5f,  1.5f, 0.84f, 0.15f, 0.19f, 0.98f);
+        ti = pushTri(santaTriScratch, ti, sx, sy, scX, scY,  13.5f, -9.8f,  17.5f,  1.5f,  12.0f, -2.5f, 0.80f, 0.14f, 0.18f, 0.98f);
+        // Underside shading & bright gold trim lines
+        ti = pushQuad(santaTriScratch, ti, sx, sy, scX, scY, -16.5f, -10.5f, 14.5f, -8.5f, 0.48f, 0.07f, 0.10f, 0.96f);
+        ti = pushThickLine(santaTriScratch, ti, sx, sy, scX, scY, -20.8f,  5.5f, -14.0f,  3.8f, 0.75f, 0.98f, 0.82f, 0.34f, 0.96f);
+        ti = pushThickLine(santaTriScratch, ti, sx, sy, scX, scY, -14.0f, -2.5f,  12.5f, -2.5f, 0.75f, 0.98f, 0.82f, 0.34f, 0.96f);
+        ti = pushThickLine(santaTriScratch, ti, sx, sy, scX, scY,  12.5f, -2.5f,  17.6f,  1.5f, 0.75f, 0.98f, 0.82f, 0.34f, 0.96f);
+
+        // 4. Detailed Santa Claus
+        // Red coat torso + white fur shoulder/hem trim + belt & gold buckle
+        ti = pushEllipse(santaTriScratch, ti, sx, sy, scX, scY, -2.5f, 0.8f, 5.6f, 5.8f, 10, 0.86f, 0.14f, 0.18f, 0.98f);
+        ti = pushQuad(santaTriScratch, ti, sx, sy, scX, scY, -7.8f, -1.6f, 2.8f, 0.4f, 0.12f, 0.10f, 0.10f, 0.96f);
+        ti = pushQuad(santaTriScratch, ti, sx, sy, scX, scY, -1.5f, -1.7f, 1.0f, 0.5f, 0.96f, 0.80f, 0.28f, 0.98f);
+        ti = pushEllipse(santaTriScratch, ti, sx, sy, scX, scY, -2.2f, 5.2f, 4.6f, 1.5f, 8, 0.96f, 0.97f, 1.0f, 0.98f);
+        // Reaching arm + white cuff + mitten holding reins
+        ti = pushThickLine(santaTriScratch, ti, sx, sy, scX, scY, -0.5f, 3.5f, 5.8f, 2.2f, 1.65f, 0.86f, 0.14f, 0.18f, 0.98f);
+        ti = pushQuad(santaTriScratch, ti, sx, sy, scX, scY, 4.6f, 0.9f, 6.4f, 3.6f, 0.96f, 0.97f, 1.0f, 0.98f);
+        ti = pushEllipse(santaTriScratch, ti, sx, sy, scX, scY, 7.0f, 2.3f, 1.7f, 1.5f, 8, 0.72f, 0.12f, 0.16f, 0.98f);
+        // Rosy face + multi-lobed fluffy white beard + hat + pom-pom
+        ti = pushEllipse(santaTriScratch, ti, sx, sy, scX, scY, -2.2f, 8.6f, 3.2f, 3.2f, 10, 0.98f, 0.78f, 0.68f, 0.98f);
+        ti = pushEllipse(santaTriScratch, ti, sx, sy, scX, scY, -1.6f, 6.0f, 3.4f, 2.7f, 8, 0.97f, 0.98f, 1.0f, 0.98f);
+        ti = pushEllipse(santaTriScratch, ti, sx, sy, scX, scY, -3.2f, 5.0f, 2.2f, 1.8f, 8, 0.95f, 0.96f, 1.0f, 0.98f);
+        ti = pushEllipse(santaTriScratch, ti, sx, sy, scX, scY,  0.2f, 5.6f, 2.0f, 1.6f, 8, 0.95f, 0.96f, 1.0f, 0.98f);
+        // Hat cone + drooping tail + white brim + pom-pom
+        ti = pushTri(santaTriScratch, ti, sx, sy, scX, scY, -6.0f, 10.6f, 1.2f, 10.6f, -5.2f, 17.5f, 0.86f, 0.14f, 0.18f, 0.98f);
+        ti = pushTri(santaTriScratch, ti, sx, sy, scX, scY, -5.8f, 16.5f, -4.0f, 15.2f, -8.8f, 14.5f, 0.80f, 0.12f, 0.16f, 0.98f);
+        ti = pushEllipse(santaTriScratch, ti, sx, sy, scX, scY, -2.4f, 10.8f, 3.8f, 1.25f, 8, 0.97f, 0.98f, 1.0f, 0.98f);
+        ti = pushEllipse(santaTriScratch, ti, sx, sy, scX, scY, -9.2f, 14.4f, 1.65f, 1.65f, 8, 0.98f, 0.99f, 1.0f, 0.98f);
+
+        // 5. Golden reins connecting Santa's hand to all 3 reindeer
+        ti = pushThickLine(santaTriScratch, ti, sx, sy, scX, scY, 7.2f, 2.3f, 39.0f, 1.8f, 0.42f, 0.96f, 0.84f, 0.48f, 0.88f);
+        ti = pushThickLine(santaTriScratch, ti, sx, sy, scX, scY, 39.0f, 1.8f, 65.0f, 1.8f, 0.40f, 0.96f, 0.84f, 0.48f, 0.86f);
+        ti = pushThickLine(santaTriScratch, ti, sx, sy, scX, scY, 65.0f, 1.8f, 91.0f, 1.8f, 0.38f, 0.96f, 0.84f, 0.48f, 0.84f);
+
+        // 6. Three detailed galloping reindeer
+        for (int d = 0; d < 3; d++) {
             float dx = DEER_X[d];
-            float gallop = (float) Math.sin(time * 8.0f + d * 1.4f) * 2.5f;
-            // Body
-            ti = pushQuad(santaTriScratch, ti, sx, sy, scX, scY, dx - 8, -7, dx + 7, 1, 0.38f, 0.24f, 0.16f, 0.95f);
-            // Neck & head
-            ti = pushTri(santaTriScratch, ti, sx, sy, scX, scY, dx + 4, 0, dx + 13, 6, dx + 7, 8, 0.38f, 0.24f, 0.16f, 0.95f);
-            // Legs
-            ti = pushQuad(santaTriScratch, ti, sx, sy, scX, scY, dx - 7 - gallop * 0.5f, -12, dx - 4 - gallop * 0.5f, -7, 0.34f, 0.21f, 0.14f, 0.95f);
-            ti = pushQuad(santaTriScratch, ti, sx, sy, scX, scY, dx + 4 + gallop * 0.5f, -12, dx + 7 + gallop * 0.5f, -7, 0.34f, 0.21f, 0.14f, 0.95f);
-            // Lead nose
-            if (d == 1) {
-                ti = pushQuad(santaTriScratch, ti, sx, sy, scX, scY, dx + 12, 4, dx + 16, 8, 1.0f, 0.22f, 0.22f, 1.0f);
+            float gPhase = time * 8.2f + d * 1.15f;
+            float fg = (float) Math.sin(gPhase) * 3.8f;
+            float bg = (float) Math.sin(gPhase + 2.4f) * 3.8f;
+            float dy = (float) Math.cos(gPhase) * 1.1f;
+
+            // Back legs (far side, darker shade)
+            ti = pushThickLine(santaTriScratch, ti, sx, sy, scX, scY, dx - 5.2f, -4.5f + dy, dx - 6.8f - bg * 0.55f, -9.0f + dy, 0.95f, 0.30f, 0.18f, 0.11f, 0.96f);
+            ti = pushThickLine(santaTriScratch, ti, sx, sy, scX, scY, dx - 6.8f - bg * 0.55f, -9.0f + dy, dx - 8.5f - bg, -12.8f + dy, 0.72f, 0.26f, 0.15f, 0.10f, 0.96f);
+            ti = pushThickLine(santaTriScratch, ti, sx, sy, scX, scY, dx + 4.0f, -4.2f + dy, dx + 5.5f + fg * 0.55f, -8.8f + dy, 0.95f, 0.30f, 0.18f, 0.11f, 0.96f);
+            ti = pushThickLine(santaTriScratch, ti, sx, sy, scX, scY, dx + 5.5f + fg * 0.55f, -8.8f + dy, dx + 7.2f + fg, -12.6f + dy, 0.72f, 0.26f, 0.15f, 0.10f, 0.96f);
+
+            // White fluffy tail
+            ti = pushTri(santaTriScratch, ti, sx, sy, scX, scY, dx - 7.5f, -1.8f + dy, dx - 10.6f, -0.5f + dy, dx - 8.6f, 0.6f + dy, 0.92f, 0.88f, 0.82f, 0.96f);
+
+            // Chestnut torso + soft lighter belly
+            ti = pushEllipse(santaTriScratch, ti, sx, sy, scX, scY, dx, -2.5f + dy, 8.2f, 4.1f, 10, 0.48f, 0.30f, 0.19f, 0.98f);
+            ti = pushEllipse(santaTriScratch, ti, sx, sy, scX, scY, dx + 0.4f, -4.1f + dy, 5.8f, 1.7f, 8, 0.64f, 0.45f, 0.31f, 0.96f);
+
+            // Near legs (lit chestnut)
+            ti = pushThickLine(santaTriScratch, ti, sx, sy, scX, scY, dx - 5.6f, -4.0f + dy, dx - 6.0f + fg * 0.45f, -8.8f + dy, 1.05f, 0.44f, 0.27f, 0.17f, 0.98f);
+            ti = pushThickLine(santaTriScratch, ti, sx, sy, scX, scY, dx - 6.0f + fg * 0.45f, -8.8f + dy, dx - 7.6f - bg * 0.8f, -12.8f + dy, 0.78f, 0.36f, 0.22f, 0.14f, 0.98f);
+            ti = pushThickLine(santaTriScratch, ti, sx, sy, scX, scY, dx + 4.4f, -3.8f + dy, dx + 6.4f + fg * 0.65f, -8.6f + dy, 1.05f, 0.44f, 0.27f, 0.17f, 0.98f);
+            ti = pushThickLine(santaTriScratch, ti, sx, sy, scX, scY, dx + 6.4f + fg * 0.65f, -8.6f + dy, dx + 8.8f + fg * 0.95f, -12.5f + dy, 0.78f, 0.36f, 0.22f, 0.14f, 0.98f);
+
+            // Arched neck & sculpted head + muzzle + ear
+            ti = pushTri(santaTriScratch, ti, sx, sy, scX, scY, dx + 4.0f, -2.5f + dy, dx + 7.5f, 0.2f + dy, dx + 10.6f, 6.2f + dy, 0.48f, 0.30f, 0.19f, 0.98f);
+            ti = pushTri(santaTriScratch, ti, sx, sy, scX, scY, dx + 4.0f, -2.5f + dy, dx + 10.6f, 6.2f + dy, dx + 6.8f, 6.5f + dy, 0.48f, 0.30f, 0.19f, 0.98f);
+            // Red & gold harness collar
+            ti = pushThickLine(santaTriScratch, ti, sx, sy, scX, scY, dx + 4.6f, -1.8f + dy, dx + 7.8f, 2.2f + dy, 1.0f, 0.82f, 0.16f, 0.20f, 0.98f);
+            ti = pushQuad(santaTriScratch, ti, sx, sy, scX, scY, dx + 5.6f, -0.3f + dy, dx + 7.2f, 1.1f + dy, 0.98f, 0.82f, 0.30f, 0.98f);
+
+            // Head, tan muzzle, ear, eye
+            ti = pushEllipse(santaTriScratch, ti, sx, sy, scX, scY, dx + 9.8f, 6.8f + dy, 3.7f, 2.4f, 8, 0.50f, 0.31f, 0.20f, 0.98f);
+            ti = pushEllipse(santaTriScratch, ti, sx, sy, scX, scY, dx + 12.6f, 6.2f + dy, 2.1f, 1.4f, 8, 0.66f, 0.47f, 0.33f, 0.98f);
+            ti = pushTri(santaTriScratch, ti, sx, sy, scX, scY, dx + 7.2f, 8.2f + dy, dx + 8.6f, 8.8f + dy, dx + 6.5f, 11.2f + dy, 0.48f, 0.30f, 0.19f, 0.98f);
+            ti = pushQuad(santaTriScratch, ti, sx, sy, scX, scY, dx + 10.2f, 7.1f + dy, dx + 11.0f, 7.9f + dy, 0.08f, 0.08f, 0.10f, 0.98f);
+
+            // Branched golden-brown antlers
+            ti = pushThickLine(santaTriScratch, ti, sx, sy, scX, scY, dx + 8.6f, 8.8f + dy, dx + 6.2f, 15.6f + dy, 0.52f, 0.78f, 0.60f, 0.36f, 0.96f);
+            ti = pushThickLine(santaTriScratch, ti, sx, sy, scX, scY, dx + 7.6f, 11.8f + dy, dx + 10.6f, 14.0f + dy, 0.42f, 0.78f, 0.60f, 0.36f, 0.96f);
+            ti = pushThickLine(santaTriScratch, ti, sx, sy, scX, scY, dx + 6.9f, 13.8f + dy, dx + 4.4f, 14.8f + dy, 0.40f, 0.78f, 0.60f, 0.36f, 0.96f);
+
+            // Lead reindeer glowing Rudolph nose
+            if (d == 2) {
+                float glowPulse = 0.85f + 0.15f * (float) Math.sin(time * 6.5f);
+                ti = pushEllipse(santaTriScratch, ti, sx, sy, scX, scY, dx + 14.6f, 6.5f + dy, 4.4f * glowPulse, 4.4f * glowPulse, 10, 1.0f, 0.22f, 0.22f, 0.28f);
+                ti = pushEllipse(santaTriScratch, ti, sx, sy, scX, scY, dx + 14.6f, 6.5f + dy, 2.5f * glowPulse, 2.5f * glowPulse, 10, 1.0f, 0.28f, 0.24f, 0.58f);
+                ti = pushEllipse(santaTriScratch, ti, sx, sy, scX, scY, dx + 14.6f, 6.5f + dy, 1.45f, 1.45f, 8, 1.0f, 0.24f, 0.20f, 1.0f);
+                ti = pushEllipse(santaTriScratch, ti, sx, sy, scX, scY, dx + 14.2f, 6.9f + dy, 0.55f, 0.55f, 6, 1.0f, 0.92f, 0.92f, 0.95f);
             }
         }
 
         int vertCount = ti / 6;
+        if (vertCount <= 0) return;
         santaTriBuf.clear();
         santaTriBuf.put(santaTriScratch, 0, ti);
         santaTriBuf.position(0);
@@ -586,6 +708,7 @@ public final class NewYearRenderer3D {
     private static int pushTri(float[] buf, int idx, float ox, float oy, float sx, float sy,
                                float x0, float y0, float x1, float y1, float x2, float y2,
                                float r, float g, float b, float a) {
+        if (idx + 18 > buf.length) return idx;
         buf[idx++] = ox + x0 * sx; buf[idx++] = oy + y0 * sy; buf[idx++] = r; buf[idx++] = g; buf[idx++] = b; buf[idx++] = a;
         buf[idx++] = ox + x1 * sx; buf[idx++] = oy + y1 * sy; buf[idx++] = r; buf[idx++] = g; buf[idx++] = b; buf[idx++] = a;
         buf[idx++] = ox + x2 * sx; buf[idx++] = oy + y2 * sy; buf[idx++] = r; buf[idx++] = g; buf[idx++] = b; buf[idx++] = a;
@@ -600,7 +723,37 @@ public final class NewYearRenderer3D {
         return idx;
     }
 
-    private static final float[] DEER_X = {36.0f, 62.0f};
+    private static int pushEllipse(float[] buf, int idx, float ox, float oy, float sx, float sy,
+                                   float cx, float cy, float rx, float ry, int segs,
+                                   float r, float g, float b, float a) {
+        float step = (float) ((Math.PI * 2.0) / segs);
+        for (int i = 0; i < segs; i++) {
+            float a0 = i * step;
+            float a1 = (i + 1) * step;
+            idx = pushTri(buf, idx, ox, oy, sx, sy,
+                    cx, cy,
+                    cx + (float) Math.cos(a0) * rx, cy + (float) Math.sin(a0) * ry,
+                    cx + (float) Math.cos(a1) * rx, cy + (float) Math.sin(a1) * ry,
+                    r, g, b, a);
+        }
+        return idx;
+    }
+
+    private static int pushThickLine(float[] buf, int idx, float ox, float oy, float sx, float sy,
+                                     float x0, float y0, float x1, float y1, float halfW,
+                                     float r, float g, float b, float a) {
+        float dx = x1 - x0;
+        float dy = y1 - y0;
+        float len = (float) Math.sqrt(dx * dx + dy * dy);
+        if (len < 1e-4f) return idx;
+        float nx = (-dy / len) * halfW;
+        float ny = (dx / len) * halfW;
+        idx = pushTri(buf, idx, ox, oy, sx, sy, x0 + nx, y0 + ny, x0 - nx, y0 - ny, x1 + nx, y1 + ny, r, g, b, a);
+        idx = pushTri(buf, idx, ox, oy, sx, sy, x0 - nx, y0 - ny, x1 - nx, y1 - ny, x1 + nx, y1 + ny, r, g, b, a);
+        return idx;
+    }
+
+    private static final float[] DEER_X = {34.0f, 60.0f, 86.0f};
     private static final float[][] BULB_PALETTE_CLASSIC = {
             {1.00f, 0.36f, 0.36f},
             {1.00f, 0.84f, 0.31f},

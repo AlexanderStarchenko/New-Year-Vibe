@@ -55,6 +55,7 @@ public final class UpdateManager {
     }
 
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
+    private static volatile File pendingInstallApk;
 
     private UpdateManager() {
     }
@@ -68,16 +69,16 @@ public final class UpdateManager {
             }
             return pi.versionCode;
         } catch (PackageManager.NameNotFoundException e) {
-            return 1;
+            return 2;
         }
     }
 
     public static String getInstalledVersionName(Context ctx) {
         try {
             PackageInfo pi = ctx.getPackageManager().getPackageInfo(ctx.getPackageName(), 0);
-            return pi.versionName != null ? pi.versionName : "1.1.0";
+            return pi.versionName != null ? pi.versionName : "1.1.1";
         } catch (PackageManager.NameNotFoundException e) {
-            return "1.1.0";
+            return "1.1.1";
         }
     }
 
@@ -89,7 +90,7 @@ public final class UpdateManager {
         new Thread(() -> {
             HttpURLConnection conn = null;
             try {
-                URL url = URI.create(VERSION_MANIFEST_URL).toURL();
+                URL url = URI.create(VERSION_MANIFEST_URL + "?t=" + System.currentTimeMillis()).toURL();
                 conn = (HttpURLConnection) url.openConnection();
                 conn.setConnectTimeout(12000);
                 conn.setReadTimeout(12000);
@@ -225,12 +226,25 @@ public final class UpdateManager {
         }, "NYVUpdateDownload").start();
     }
 
+    public static void resumePendingInstallIfAllowed(Activity activity) {
+        File pending = pendingInstallApk;
+        if (pending == null || !pending.isFile() || activity == null
+                || activity.isFinishing() || activity.isDestroyed()) {
+            return;
+        }
+        if (Build.VERSION.SDK_INT < 26 || activity.getPackageManager().canRequestPackageInstalls()) {
+            pendingInstallApk = null;
+            launchApkInstaller(activity, pending, null);
+        }
+    }
+
     public static void launchApkInstaller(Activity activity, File apkFile, ProgressCallback cb) {
         if (activity == null || activity.isFinishing() || activity.isDestroyed()) return;
         if (Build.VERSION.SDK_INT >= 26 && !activity.getPackageManager().canRequestPackageInstalls()) {
+            pendingInstallApk = apkFile;
             new AlertDialog.Builder(activity)
                     .setTitle("Разрешение на установку")
-                    .setMessage("Чтобы обновить New Year Vibe поверх текущей версии, разрешите установку из этого источника в настройках Android, затем нажмите «Установить обновление» снова.")
+                    .setMessage("Чтобы обновить New Year Vibe поверх текущей версии, разрешите установку из этого источника в настройках Android — сразу после возврата установка продолжится автоматически.")
                     .setPositiveButton("Открыть настройки", (d, w) -> {
                         try {
                             Intent intent = new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
@@ -239,13 +253,14 @@ public final class UpdateManager {
                         } catch (Throwable ignored) {
                         }
                     })
-                    .setNegativeButton("Отмена", null)
+                    .setNegativeButton("Отмена", (d, w) -> pendingInstallApk = null)
                     .show();
             if (cb != null) cb.onComplete("Требуется разрешение на установку из этого источника.");
             return;
         }
 
         try {
+            pendingInstallApk = null;
             Uri contentUri = ApkFileProvider.getUriForFile(activity, apkFile);
             Intent install = new Intent(Intent.ACTION_VIEW);
             install.setDataAndType(contentUri, "application/vnd.android.package-archive");

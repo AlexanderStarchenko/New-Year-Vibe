@@ -4,6 +4,7 @@ import android.content.Context;
 import android.media.AudioAttributes;
 import android.media.AudioFormat;
 import android.media.AudioTrack;
+import android.media.SoundPool;
 
 import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
@@ -21,6 +22,13 @@ public final class SoundEngineAndroid {
     private volatile boolean fireplaceRunning = false;
     private boolean fireplacePlaying = false;
     private int lastFireplaceVol = -1;
+
+    private SoundPool bellPool;
+    private int bellSoundId = 0;
+    private volatile boolean bellLoaded = false;
+    private float pendingBellGain = 0.0f;
+    private float pendingBellRate = 1.0f;
+    private int bellHitCounter = 0;
 
     private static float toGain(int volumePercent) {
         int vol = Math.max(0, Math.min(100, volumePercent));
@@ -149,8 +157,70 @@ public final class SoundEngineAndroid {
         }
     }
 
+    public synchronized void preloadShakeBells(Context context) {
+        if (context == null) return;
+        ensureShakeBellsLoaded(context);
+    }
+
+    public synchronized void playShakeBells(Context context, int volumePercent, float intensity) {
+        int vol = Math.max(0, Math.min(100, volumePercent));
+        if (vol <= 0 || context == null) return;
+        ensureShakeBellsLoaded(context);
+        float clampedInt = Math.max(0.55f, Math.min(1.0f, intensity));
+        float gain = toGain(vol) * clampedInt * 0.78f;
+        float rate = 0.96f + ((bellHitCounter++ & 3) * 0.028f);
+        if (bellLoaded && bellPool != null && bellSoundId != 0) {
+            bellPool.play(bellSoundId, gain, gain, 1, 0, rate);
+        } else {
+            pendingBellGain = gain;
+            pendingBellRate = rate;
+        }
+    }
+
+    private void ensureShakeBellsLoaded(Context ctx) {
+        if (bellPool != null && bellSoundId != 0) return;
+        try {
+            SoundPool pool = new SoundPool.Builder()
+                    .setMaxStreams(3)
+                    .setAudioAttributes(new AudioAttributes.Builder()
+                            .setUsage(AudioAttributes.USAGE_MEDIA)
+                            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                            .build())
+                    .build();
+            pool.setOnLoadCompleteListener((sp, sampleId, status) -> {
+                if (status == 0) {
+                    synchronized (SoundEngineAndroid.this) {
+                        bellLoaded = true;
+                        if (pendingBellGain > 0.0f && bellPool == sp && bellSoundId == sampleId) {
+                            sp.play(sampleId, pendingBellGain, pendingBellGain, 1, 0, pendingBellRate);
+                            pendingBellGain = 0.0f;
+                        }
+                    }
+                }
+            });
+            bellSoundId = pool.load(ctx.getApplicationContext(), R.raw.sleigh_bells, 1);
+            bellPool = pool;
+        } catch (Throwable t) {
+            stopShakeBells();
+        }
+    }
+
     public synchronized void shutdown() {
         stopFireplace();
+        stopShakeBells();
+    }
+
+    private void stopShakeBells() {
+        pendingBellGain = 0.0f;
+        bellLoaded = false;
+        bellSoundId = 0;
+        if (bellPool != null) {
+            try {
+                bellPool.release();
+            } catch (Throwable ignored) {
+            }
+            bellPool = null;
+        }
     }
 
     private void stopFireplace() {

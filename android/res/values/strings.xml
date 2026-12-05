@@ -1,5 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">New Year Vibe 3D</string>
+    <string name="wallpaper_forest_name">New Year Vibe — Зимний лес</string>
     <string name="wallpaper_desc">Объёмные 3D новогодние живые обои: падающий снег, тонкий слой снега, гирлянды, морозные узоры, параллакс и бережное отношение к батарее.</string>
+    <string name="wallpaper_tree_name">New Year Vibe — Новогодняя ёлка</string>
+    <string name="wallpaper_tree_desc">Ночная 3D ёлка с переливами, звёздочкой, шарами, мишурой, подарками, белыми зайчиками, снегопадом и колокольчиками при встряхивании.</string>
 </resources>

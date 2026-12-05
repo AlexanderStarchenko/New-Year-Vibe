@@ -1,4 +1,5 @@
 import com.alexanderstarchenko.newyearvibe.AppConfig;
+import com.alexanderstarchenko.newyearvibe.ShakeDetector;
 import com.alexanderstarchenko.newyearvibe.SnowSim3D;
 import com.alexanderstarchenko.newyearvibe.UpdateLogic;
 
@@ -20,6 +21,8 @@ public final class TestAndroidCore {
 
     private static void testAppConfigDefaultsPresetsAndJson() {
         AppConfig def = new AppConfig();
+        check(def.scene == AppConfig.SCENE_FOREST, "default scene == SCENE_FOREST");
+        check(def.enableShakeBells, "default enableShakeBells == true");
         check(approx(def.frostIntensity, 0.75f, 1e-4f), "default frostIntensity == 0.75");
         check(def.targetFps == 45, "default targetFps == 45");
         check(def.enable3dTilt, "default enable3dTilt == true");
@@ -32,6 +35,7 @@ public final class TestAndroidCore {
         }
 
         AppConfig mod = new AppConfig();
+        mod.scene = AppConfig.SCENE_TREE;
         mod.intensity = 0.92f;
         mod.windStrength = -0.45f;
         mod.flakeSize = 1.65f;
@@ -50,11 +54,13 @@ public final class TestAndroidCore {
         mod.targetFps = 30;
         mod.autoBatterySaver = false;
         mod.enableFireplaceSound = true;
+        mod.enableShakeBells = false;
         mod.soundVolume = 77;
 
         String json = mod.toJsonString();
         check(!json.contains("doubleTapBottomResets"), "toJsonString must not emit doubleTapBottomResets");
         AppConfig parsed = AppConfig.fromJsonString(json);
+        check(parsed.scene == mod.scene, "scene round-trip");
         check(approx(parsed.intensity, mod.intensity, 1e-3f), "intensity round-trip");
         check(approx(parsed.windStrength, mod.windStrength, 1e-3f), "windStrength round-trip");
         check(approx(parsed.flakeSize, mod.flakeSize, 1e-3f), "flakeSize round-trip");
@@ -73,10 +79,21 @@ public final class TestAndroidCore {
         check(parsed.targetFps == mod.targetFps, "targetFps round-trip");
         check(parsed.autoBatterySaver == mod.autoBatterySaver, "autoBatterySaver round-trip");
         check(parsed.enableFireplaceSound == mod.enableFireplaceSound, "enableFireplaceSound round-trip");
+        check(parsed.enableShakeBells == mod.enableShakeBells, "enableShakeBells round-trip");
         check(parsed.soundVolume == mod.soundVolume, "soundVolume round-trip");
 
-        // Backwards compatibility: unknown legacy keys in JSON are safely ignored and large piles clamp to 5%
+        // Clamping scene bounds & backwards compatibility
+        AppConfig clamped = new AppConfig();
+        clamped.scene = 99;
+        clamped.clamp();
+        check(clamped.scene == AppConfig.SCENE_TREE, "scene clamps upper bound to SCENE_TREE");
+        clamped.scene = -5;
+        clamped.clamp();
+        check(clamped.scene == AppConfig.SCENE_FOREST, "scene clamps lower bound to SCENE_FOREST");
+
         AppConfig legacy = AppConfig.fromJsonString("{\"doubleTapBottomResets\": true, \"intensity\": 0.50, \"maxBottomPileFrac\": 0.22}");
+        check(legacy.scene == AppConfig.SCENE_FOREST, "legacy JSON defaults scene to SCENE_FOREST");
+        check(legacy.enableShakeBells, "legacy JSON defaults enableShakeBells to true");
         check(approx(legacy.intensity, 0.50f, 1e-3f), "legacy JSON with removed key still parses");
         check(approx(legacy.maxBottomPileFrac, 0.05f, 1e-4f), "legacy tall snowdrift clamps to thin <= 5% layer");
 
@@ -303,8 +320,9 @@ public final class TestAndroidCore {
         if (Files.exists(Paths.get("android/version.json"))) {
             String realManifest = new String(Files.readAllBytes(Paths.get("android/version.json")), StandardCharsets.UTF_8);
             UpdateLogic.ManifestInfo realInfo = UpdateLogic.parseManifest(realManifest);
-            check(realInfo.latest != null && realInfo.latest.versionCode >= 1, "real android/version.json valid");
-            check(!realInfo.versions.isEmpty(), "real android/version.json has versions");
+            check(realInfo.latest != null && realInfo.latest.versionCode == 2, "real android/version.json latest versionCode == 2");
+            check("1.1.1".equals(realInfo.latest.versionName), "real android/version.json latest versionName == 1.1.1");
+            check(realInfo.versions.size() >= 2, "real android/version.json lists v1.1.1 and v1.1.0");
             check(realInfo.latest.sha256 != null && realInfo.latest.sha256.length() == 64,
                     "real android/version.json latest sha256 is 64 chars");
 
@@ -356,11 +374,76 @@ public final class TestAndroidCore {
         check(sawFlakeBelowScreen, "zero maxBottomPileFrac lets flakes pass below -1.0 NDC");
     }
 
+    private static void testSplitDepthPacking() {
+        SnowSim3D sim = new SnowSim3D();
+        AppConfig cfg = new AppConfig();
+        cfg.intensity = 0.75f;
+        sim.resetSnow(cfg);
+        for (int i = 0; i < 20; i++) {
+            sim.step(1.0f / 30.0f, cfg, false, 0.1f, 0.0f, 0.5f);
+        }
+        float[] allVerts = new float[SnowSim3D.MAX_FLAKES * SnowSim3D.FLOATS_PER_FLAKE];
+        float[] backVerts = new float[SnowSim3D.MAX_FLAKES * SnowSim3D.FLOATS_PER_FLAKE];
+        float[] frontVerts = new float[SnowSim3D.MAX_FLAKES * SnowSim3D.FLOATS_PER_FLAKE];
+
+        int all = sim.fillVertexBuffer(allVerts, cfg);
+        int back = sim.fillVertexBufferRange(backVerts, cfg, 1.15f, 10.0f);
+        int front = sim.fillVertexBufferRange(frontVerts, cfg, 0.0f, 1.15f);
+        check(all > 40 && back > 0 && front > 0 && (back + front == all),
+                "split snow range sums exactly to total packed vertices");
+
+        float splitInvZ = 1.0f / 1.15f;
+        for (int i = 0; i < back; i++) {
+            float invZ = backVerts[i * SnowSim3D.FLOATS_PER_FLAKE + 2];
+            check(invZ <= splitInvZ + 1e-4f, "back snow invZ <= 1/1.15");
+        }
+        for (int i = 0; i < front; i++) {
+            float invZ = frontVerts[i * SnowSim3D.FLOATS_PER_FLAKE + 2];
+            check(invZ >= splitInvZ - 1e-4f, "front snow invZ >= 1/1.15");
+        }
+    }
+
+    private static void testShakeDetector() {
+        ShakeDetector sd = new ShakeDetector();
+        // 1. Static gravity & gentle tilt never trigger
+        for (int i = 0; i < 25; i++) {
+            check(sd.onRawAccelerometer(0.2f, 9.81f, 0.1f, 100L + i * 20L) == 0.0f,
+                    "static gravity never triggers shake");
+        }
+        check(sd.onLinearAccel(1.5f, 1.0f, 0.5f, 800L) == 0.0f,
+                "gentle tilt/motion never triggers shake");
+
+        // 2. Back-and-forth / up-and-down reversal triggers bells cleanly
+        sd.reset();
+        check(sd.onLinearAccel(0.0f, 8.5f, 0.0f, 1000L) == 0.0f, "first swing primes detector");
+        float ring1 = sd.onLinearAccel(0.0f, -8.5f, 0.0f, 1140L);
+        check(ring1 > 0.45f && ring1 <= 1.0f, "opposing downward swing triggers shake bell");
+
+        // 3. Cooldown prevents duplicate rapid triggers within 280ms
+        check(sd.onLinearAccel(0.0f, 9.0f, 0.0f, 1250L) == 0.0f, "cooldown suppresses hit < 280ms");
+
+        // 4. Subsequent opposing swing after cooldown retriggers
+        float ring2 = sd.onLinearAccel(0.0f, -9.2f, 0.0f, 1520L);
+        check(ring2 > 0.45f && ring2 <= 1.0f, "shake retriggers after cooldown");
+
+        // 5. Raw accelerometer fallback warms up and triggers on shake
+        sd.reset();
+        for (int i = 0; i < 6; i++) {
+            check(sd.onRawAccelerometer(0.0f, 9.81f, 0.0f, 2000L + i * 20L) == 0.0f,
+                    "raw warmup ignores static gravity");
+        }
+        check(sd.onRawAccelerometer(9.5f, 9.81f, 0.0f, 2140L) == 0.0f, "raw first swing primes");
+        float rawRing = sd.onRawAccelerometer(-10.5f, 9.81f, 0.0f, 2280L);
+        check(rawRing > 0.45f, "raw opposing swing triggers shake bell");
+    }
+
     public static void main(String[] args) throws Exception {
         testAppConfigDefaultsPresetsAndJson();
         testSnowSim3DPhysicsParallaxIdleAndTouch();
         testTiltSnowRolling();
         testZeroBottomPileLetsFlakesPassBottom();
+        testSplitDepthPacking();
+        testShakeDetector();
         testUpdateLogicManifestConfigStoreAndVersionAlignment();
         System.out.println("All NewYearVibe Android core tests passed!");
     }

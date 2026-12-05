@@ -335,7 +335,7 @@ public final class SnowSim3D {
                     santaActive = true;
                     santaMovingRight = rand01() < 0.5f;
                     santaX = santaMovingRight ? -1.45f : 1.45f;
-                    santaY = randRange(0.50f, 0.76f);
+                    santaY = randRange(0.58f, 0.84f);
                     santaSpeed = randRange(0.24f, 0.34f);
                 }
             } else {
@@ -507,13 +507,22 @@ public final class SnowSim3D {
      * Packs active snowflakes into outData (FLOATS_PER_FLAKE per vertex) with dynamic cfg.flakeSize scaling.
      */
     public int fillVertexBuffer(float[] outData, AppConfig cfg) {
+        return fillVertexBufferRange(outData, cfg, 0.0f, Float.POSITIVE_INFINITY);
+    }
+
+    /**
+     * Packs active snowflakes whose z lies in [minZInclusive, maxZExclusive) into outData.
+     */
+    public int fillVertexBufferRange(float[] outData, AppConfig cfg, float minZInclusive, float maxZExclusive) {
         int written = 0;
         float camShiftX = camX * 0.45f;
         float camShiftY = camY * 0.45f;
         float sizeScale = (cfg != null) ? clampF(cfg.flakeSize, 0.5f, 2.0f) : 1.0f;
         for (int i = 0; i < MAX_FLAKES; i++) {
             if (!factive[i]) continue;
-            float invZ = 1.0f / fz[i];
+            float z = fz[i];
+            if (z < minZInclusive || z >= maxZExclusive) continue;
+            float invZ = 1.0f / z;
             float ndcX = (fx[i] - camShiftX) * invZ;
             float ndcY = (fy[i] - camShiftY) * invZ;
             int off = written * FLOATS_PER_FLAKE;

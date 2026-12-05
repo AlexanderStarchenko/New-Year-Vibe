@@ -22,6 +22,7 @@ public final class ConfigStore {
     public static final String PREFS_NAME = "newyearvibe_prefs";
     public static final String KEY_CONFIG_JSON = "config_json";
     public static final String KEY_RESET_SNOW_NONCE = "reset_snow_nonce";
+    public static final String KEY_LAST_SERVICE = "last_applied_service";
     public static final String BACKUP_FILENAME = "NewYearVibe-settings-backup.json";
 
     private ConfigStore() {
@@ -29,6 +30,15 @@ public final class ConfigStore {
 
     public static SharedPreferences prefs(Context ctx) {
         return ctx.getApplicationContext().getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
+    }
+
+    public static String getLastAppliedService(Context ctx) {
+        return prefs(ctx).getString(KEY_LAST_SERVICE, null);
+    }
+
+    public static void setLastAppliedService(Context ctx, String tag) {
+        if (tag == null) return;
+        prefs(ctx).edit().putString(KEY_LAST_SERVICE, tag).apply();
     }
 
     public static AppConfig load(Context ctx) {
