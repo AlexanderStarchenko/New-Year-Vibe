@@ -317,7 +317,8 @@ public final class NewYearRenderer3D {
 
             // 2d. Volumetric 3D Christmas Tree, tinsel, lights, baubles, star, gifts & bunnies
             treeRenderer.renderTreeForeground(
-                    time, theme, camX, camY, aspect, dpiScale, maxPointSize, cfg.enableSparkles);
+                    time, theme, camX, camY, aspect, dpiScale, maxPointSize,
+                    cfg.enableSparkles, cfg.showTreeBody);
 
             // 2e. Foreground bokeh snowflakes drifting in front of the tree
             int frontCount = sim.fillVertexBufferRange(snowScratch, cfg, 0.0f, 1.15f);

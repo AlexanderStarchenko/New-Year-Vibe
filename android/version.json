@@ -1,20 +1,20 @@
 {
   "latest": {
-    "versionCode": 4,
+    "versionCode": 5,
     "versionName": "1.1.2",
     "date": "2026-12-05",
     "apkUrl": "https://raw.githubusercontent.com/AlexanderStarchenko/New-Year-Vibe/main/NewYearVibe.apk",
-    "sha256": "02a4afb6486536052c0c545a79edb09795ee3a7929f03857a0992cc8c422845a",
-    "changelog": "Оставлен полюбившийся вид из 1.1.1 (светящаяся гирлянда, звезда, подарки, зайчики и колокольчики без самой ёлки)."
+    "sha256": "fc923b193430ee2c5dde2a21b6d1d4b79b81783c3404a833946bd6da9536bc11",
+    "changelog": "Добавлен переключатель: «Показывать саму 3D-ёлку (хвою, мишуру и шары)» — можно выбирать между светящейся гирляндой (как в 1.1.1) и пушистой ёлкой с игрушками."
   },
   "versions": [
     {
-      "versionCode": 4,
+      "versionCode": 5,
       "versionName": "1.1.2",
       "date": "2026-12-05",
       "apkUrl": "https://raw.githubusercontent.com/AlexanderStarchenko/New-Year-Vibe/main/NewYearVibe.apk",
-      "sha256": "02a4afb6486536052c0c545a79edb09795ee3a7929f03857a0992cc8c422845a",
-      "changelog": "Светящийся силуэт из гирлянды со звездой, подарками и зайчиками (без хвои, мишуры и шаров)."
+      "sha256": "fc923b193430ee2c5dde2a21b6d1d4b79b81783c3404a833946bd6da9536bc11",
+      "changelog": "Переключатель между светящимся силуэтом из гирлянды (по умолчанию) и полной 3D-ёлкой с хвоей, мишурой и шарами."
     },
     {
       "versionCode": 2,

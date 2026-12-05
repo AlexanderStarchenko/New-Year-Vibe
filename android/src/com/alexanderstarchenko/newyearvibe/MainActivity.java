@@ -44,7 +44,7 @@ public final class MainActivity extends Activity {
     // UI Controls
     private SeekBar sbIntensity, sbWind, sbFlakeSize, sbPile, sbDepth3d, sbFrost, sbVolume;
     private TextView lblIntensity, lblWind, lblFlakeSize, lblPile, lblDepth3d, lblFrost, lblVolume;
-    private Switch sw3dTilt, swTouch, swFrostCorners, swGarlands, swMountains,
+    private Switch swShowTreeBody, sw3dTilt, swTouch, swFrostCorners, swGarlands, swMountains,
             swSanta, swWindGusts, swSparkles, swBatterySaver, swFireplace, swShakeBells;
     private Spinner spTheme, spFps;
 
@@ -177,6 +177,12 @@ public final class MainActivity extends Activity {
         lpSt.leftMargin = dp(6);
         sceneRow.addView(btnSceneTree, lpSt);
         card.addView(sceneRow);
+
+        swShowTreeBody = addSwitchRow(card, "Показывать саму 3D-ёлку (хвою, мишуру и шары)");
+        LinearLayout.LayoutParams lpTreeBody = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lpTreeBody.topMargin = dp(6);
+        swShowTreeBody.setLayoutParams(lpTreeBody);
 
         Button btnApply = makePrimaryButton("Установить живые обои", Color.rgb(34, 134, 224));
         btnApply.setOnClickListener(v -> openLiveWallpaperChooser());
@@ -599,6 +605,7 @@ public final class MainActivity extends Activity {
         sbFrost.setProgress(Math.round(cfg.frostIntensity * 100.0f));
         sbVolume.setProgress(cfg.soundVolume);
 
+        swShowTreeBody.setChecked(cfg.showTreeBody);
         sw3dTilt.setChecked(cfg.enable3dTilt);
         swTouch.setChecked(cfg.touchInteraction);
         swFrostCorners.setChecked(cfg.enableFrostCorners);
@@ -642,6 +649,7 @@ public final class MainActivity extends Activity {
         cfg.frostIntensity = sbFrost.getProgress() / 100.0f;
         cfg.soundVolume = sbVolume.getProgress();
 
+        cfg.showTreeBody = swShowTreeBody.isChecked();
         cfg.enable3dTilt = sw3dTilt.isChecked();
         cfg.touchInteraction = swTouch.isChecked();
         cfg.enableFrostCorners = swFrostCorners.isChecked();

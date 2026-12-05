@@ -753,7 +753,7 @@ public final class ChristmasTreeRenderer3D {
 
     public void renderTreeForeground(float time, int theme, float camX, float camY,
                                      float aspect, float dpiScale, float maxPointSize,
-                                     boolean enableSparkles) {
+                                     boolean enableSparkles, boolean showTreeBody) {
         updateProjection(aspect);
 
         // 1. Trunk + 6 Gift Boxes (first trunk sits behind lower tree branches, gifts drawn below/in front cleanly)
@@ -774,9 +774,8 @@ public final class ChristmasTreeRenderer3D {
             GLES20.glDisableVertexAttribArray(aFlatColor);
         }
 
-        // 2 & 3. Pine foliage and tinsel omitted per user preference (light-garland silhouette look)
-        final boolean drawTreeMesh = false;
-        if (drawTreeMesh && progTree != 0 && aTreePosDepthShade >= 0 && aTreeFrondData >= 0 && treeVerts > 0) {
+        // 2 & 3. 8-Tier Volumetric Pine Tree + Fluffy Tinsel Ribbons (toggled by showTreeBody)
+        if (showTreeBody && progTree != 0 && aTreePosDepthShade >= 0 && aTreeFrondData >= 0 && treeVerts > 0) {
             GLES20.glUseProgram(progTree);
             GLES20.glUniform2f(uTreeScale, scaleX, scaleY);
             GLES20.glUniform2f(uTreeOffset, 0.0f, BASE_OFFSET_Y);
@@ -796,7 +795,7 @@ public final class ChristmasTreeRenderer3D {
             GLES20.glDisableVertexAttribArray(aTreeFrondData);
         }
 
-        if (drawTreeMesh && progTinsel != 0 && aTinselPosDepth >= 0 && aTinselUvNorm >= 0 && tinselVerts > 0) {
+        if (showTreeBody && progTinsel != 0 && aTinselPosDepth >= 0 && aTinselUvNorm >= 0 && tinselVerts > 0) {
             GLES20.glUseProgram(progTinsel);
             GLES20.glUniform2f(uTinselScale, scaleX, scaleY);
             GLES20.glUniform2f(uTinselOffset, 0.0f, BASE_OFFSET_Y);
@@ -875,8 +874,8 @@ public final class ChristmasTreeRenderer3D {
             GLES20.glDisableVertexAttribArray(aBulbColor);
         }
 
-        // 5. 28 3D Glossy Baubles (omitted with tree mesh per user preference)
-        if (drawTreeMesh && progOrnament != 0 && aOrnPosDepth >= 0 && aOrnUvSeed >= 0 && aOrnColor >= 0 && ornamentVerts > 0) {
+        // 5. 28 3D Glossy Baubles (toggled by showTreeBody)
+        if (showTreeBody && progOrnament != 0 && aOrnPosDepth >= 0 && aOrnUvSeed >= 0 && aOrnColor >= 0 && ornamentVerts > 0) {
             GLES20.glUseProgram(progOrnament);
             GLES20.glUniform2f(uOrnScale, scaleX, scaleY);
             GLES20.glUniform2f(uOrnOffset, 0.0f, BASE_OFFSET_Y);

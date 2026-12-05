@@ -69,7 +69,7 @@ public final class UpdateManager {
             }
             return pi.versionCode;
         } catch (PackageManager.NameNotFoundException e) {
-            return 4;
+            return 5;
         }
     }
 

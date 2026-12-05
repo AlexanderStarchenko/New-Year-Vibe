@@ -22,6 +22,7 @@ public final class TestAndroidCore {
     private static void testAppConfigDefaultsPresetsAndJson() {
         AppConfig def = new AppConfig();
         check(def.scene == AppConfig.SCENE_FOREST, "default scene == SCENE_FOREST");
+        check(!def.showTreeBody, "default showTreeBody == false");
         check(def.enableShakeBells, "default enableShakeBells == true");
         check(approx(def.frostIntensity, 0.75f, 1e-4f), "default frostIntensity == 0.75");
         check(def.targetFps == 45, "default targetFps == 45");
@@ -36,6 +37,7 @@ public final class TestAndroidCore {
 
         AppConfig mod = new AppConfig();
         mod.scene = AppConfig.SCENE_TREE;
+        mod.showTreeBody = true;
         mod.intensity = 0.92f;
         mod.windStrength = -0.45f;
         mod.flakeSize = 1.65f;
@@ -61,6 +63,8 @@ public final class TestAndroidCore {
         check(!json.contains("doubleTapBottomResets"), "toJsonString must not emit doubleTapBottomResets");
         AppConfig parsed = AppConfig.fromJsonString(json);
         check(parsed.scene == mod.scene, "scene round-trip");
+        check(parsed.showTreeBody == mod.showTreeBody, "showTreeBody round-trip");
+        check(mod.copy().showTreeBody == mod.showTreeBody, "showTreeBody copy()");
         check(approx(parsed.intensity, mod.intensity, 1e-3f), "intensity round-trip");
         check(approx(parsed.windStrength, mod.windStrength, 1e-3f), "windStrength round-trip");
         check(approx(parsed.flakeSize, mod.flakeSize, 1e-3f), "flakeSize round-trip");
@@ -320,7 +324,7 @@ public final class TestAndroidCore {
         if (Files.exists(Paths.get("android/version.json"))) {
             String realManifest = new String(Files.readAllBytes(Paths.get("android/version.json")), StandardCharsets.UTF_8);
             UpdateLogic.ManifestInfo realInfo = UpdateLogic.parseManifest(realManifest);
-            check(realInfo.latest != null && realInfo.latest.versionCode == 4, "real android/version.json latest versionCode == 4");
+            check(realInfo.latest != null && realInfo.latest.versionCode == 5, "real android/version.json latest versionCode == 5");
             check("1.1.2".equals(realInfo.latest.versionName), "real android/version.json latest versionName == 1.1.2");
             check(realInfo.versions.size() >= 3, "real android/version.json lists v1.1.2, v1.1.1 and v1.1.0");
             check(realInfo.latest.sha256 != null && realInfo.latest.sha256.length() == 64,

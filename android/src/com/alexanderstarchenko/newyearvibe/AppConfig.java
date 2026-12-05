@@ -7,6 +7,7 @@ public final class AppConfig {
     public static final int SCENE_TREE = 1;
 
     public int scene = SCENE_FOREST;
+    public boolean showTreeBody = false;
     public float intensity = 0.60f;
     public float windStrength = 0.15f;
     public float flakeSize = 1.0f;
@@ -38,6 +39,7 @@ public final class AppConfig {
     public AppConfig copy() {
         AppConfig c = new AppConfig();
         c.scene = scene;
+        c.showTreeBody = showTreeBody;
         c.intensity = intensity;
         c.windStrength = windStrength;
         c.flakeSize = flakeSize;
@@ -110,6 +112,7 @@ public final class AppConfig {
         StringBuilder sb = new StringBuilder(512);
         sb.append("{\n");
         appendInt(sb, "scene", scene, true);
+        appendBool(sb, "showTreeBody", showTreeBody, true);
         appendFloat(sb, "intensity", intensity, true);
         appendFloat(sb, "windStrength", windStrength, true);
         appendFloat(sb, "flakeSize", flakeSize, true);
@@ -150,6 +153,7 @@ public final class AppConfig {
             String key = stripQuotes(entry.substring(0, colon).trim());
             String val = stripQuotes(entry.substring(colon + 1).trim());
             if ("scene".equals(key)) cfg.scene = parseInt(val, cfg.scene);
+            else if ("showTreeBody".equals(key)) cfg.showTreeBody = parseBool(val, cfg.showTreeBody);
             else if ("intensity".equals(key)) cfg.intensity = parseFloat(val, cfg.intensity);
             else if ("windStrength".equals(key)) cfg.windStrength = parseFloat(val, cfg.windStrength);
             else if ("flakeSize".equals(key)) cfg.flakeSize = parseFloat(val, cfg.flakeSize);
