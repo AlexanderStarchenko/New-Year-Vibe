@@ -40,7 +40,7 @@ echo "[2/5] Linking resources and generating R.java..."
   --java "$WORK_DIR/gen" \
   --min-sdk-version 26 \
   --target-sdk-version 35 \
-  --version-code 3 \
+  --version-code 4 \
   --version-name 1.1.2 \
   "$WORK_DIR/res.zip"
 

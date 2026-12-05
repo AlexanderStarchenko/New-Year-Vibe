@@ -320,7 +320,7 @@ public final class TestAndroidCore {
         if (Files.exists(Paths.get("android/version.json"))) {
             String realManifest = new String(Files.readAllBytes(Paths.get("android/version.json")), StandardCharsets.UTF_8);
             UpdateLogic.ManifestInfo realInfo = UpdateLogic.parseManifest(realManifest);
-            check(realInfo.latest != null && realInfo.latest.versionCode == 3, "real android/version.json latest versionCode == 3");
+            check(realInfo.latest != null && realInfo.latest.versionCode == 4, "real android/version.json latest versionCode == 4");
             check("1.1.2".equals(realInfo.latest.versionName), "real android/version.json latest versionName == 1.1.2");
             check(realInfo.versions.size() >= 3, "real android/version.json lists v1.1.2, v1.1.1 and v1.1.0");
             check(realInfo.latest.sha256 != null && realInfo.latest.sha256.length() == 64,

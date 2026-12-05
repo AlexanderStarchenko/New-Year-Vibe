@@ -1,20 +1,20 @@
 {
   "latest": {
-    "versionCode": 3,
+    "versionCode": 4,
     "versionName": "1.1.2",
     "date": "2026-12-05",
     "apkUrl": "https://raw.githubusercontent.com/AlexanderStarchenko/New-Year-Vibe/main/NewYearVibe.apk",
-    "sha256": "f1c976ab1b91ee8fc9e2799e1e08d893f7d6dc27f1a01bf0eb28ecac69c8c66b",
-    "changelog": "Исправлено отображение самой 3D-ёлки, мишуры и ёлочных шаров на телефонах (несовпадение точности uniform uCam в шейдерах GLSL ES)."
+    "sha256": "02a4afb6486536052c0c545a79edb09795ee3a7929f03857a0992cc8c422845a",
+    "changelog": "Оставлен полюбившийся вид из 1.1.1 (светящаяся гирлянда, звезда, подарки, зайчики и колокольчики без самой ёлки)."
   },
   "versions": [
     {
-      "versionCode": 3,
+      "versionCode": 4,
       "versionName": "1.1.2",
       "date": "2026-12-05",
       "apkUrl": "https://raw.githubusercontent.com/AlexanderStarchenko/New-Year-Vibe/main/NewYearVibe.apk",
-      "sha256": "f1c976ab1b91ee8fc9e2799e1e08d893f7d6dc27f1a01bf0eb28ecac69c8c66b",
-      "changelog": "Исправлено отображение 3D-ёлки, мишуры и шаров (фикс шейдеров OpenGL ES 2.0)."
+      "sha256": "02a4afb6486536052c0c545a79edb09795ee3a7929f03857a0992cc8c422845a",
+      "changelog": "Светящийся силуэт из гирлянды со звездой, подарками и зайчиками (без хвои, мишуры и шаров)."
     },
     {
       "versionCode": 2,
