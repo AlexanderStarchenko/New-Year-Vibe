@@ -69,16 +69,16 @@ public final class UpdateManager {
             }
             return pi.versionCode;
         } catch (PackageManager.NameNotFoundException e) {
-            return 2;
+            return 3;
         }
     }
 
     public static String getInstalledVersionName(Context ctx) {
         try {
             PackageInfo pi = ctx.getPackageManager().getPackageInfo(ctx.getPackageName(), 0);
-            return pi.versionName != null ? pi.versionName : "1.1.1";
+            return pi.versionName != null ? pi.versionName : "1.1.2";
         } catch (PackageManager.NameNotFoundException e) {
-            return "1.1.1";
+            return "1.1.2";
         }
     }
 

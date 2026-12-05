@@ -1044,7 +1044,7 @@ public final class ChristmasTreeRenderer3D {
             "attribute vec2 aPos;\n" +
             "uniform vec2 uScale;\n" +
             "uniform vec2 uOffset;\n" +
-            "uniform vec2 uCam;\n" +
+            "uniform mediump vec2 uCam;\n" +
             "varying vec2 vWorld;\n" +
             "void main() {\n" +
             "  vec2 shifted = (aPos - uOffset) / max(uScale, vec2(0.01));\n" +
@@ -1060,7 +1060,7 @@ public final class ChristmasTreeRenderer3D {
             "void main() {\n" +
             "  float hillY = -0.58 + 0.055 * cos(vWorld.x * 2.1) - 0.020 * sin(vWorld.x * 4.5);\n" +
             "  if (vWorld.y > hillY + 0.012) discard;\n" +
-            "  float edge = smoothstep(hillY + 0.010, hillY - 0.008, vWorld.y);\n" +
+            "  float edge = 1.0 - smoothstep(hillY - 0.008, hillY + 0.010, vWorld.y);\n" +
             "  float depthGrad = clamp((hillY - vWorld.y) / 0.55, 0.0, 1.0);\n" +
             "  vec3 snowTop, snowBot;\n" +
             "  if (uTheme > 0.5 && uTheme < 1.5) {\n" +
@@ -1096,7 +1096,7 @@ public final class ChristmasTreeRenderer3D {
             "attribute vec4 aColor;\n" +
             "uniform vec2 uScale;\n" +
             "uniform vec2 uOffset;\n" +
-            "uniform vec2 uCam;\n" +
+            "uniform mediump vec2 uCam;\n" +
             "varying vec4 vColor;\n" +
             "void main() {\n" +
             "  vColor = aColor;\n" +
@@ -1116,7 +1116,7 @@ public final class ChristmasTreeRenderer3D {
             "attribute vec3 aFrondData;\n" +
             "uniform vec2 uScale;\n" +
             "uniform vec2 uOffset;\n" +
-            "uniform vec2 uCam;\n" +
+            "uniform mediump vec2 uCam;\n" +
             "varying vec2 vWorld;\n" +
             "varying float vShadeBias;\n" +
             "varying vec2 vFrondUv;\n" +
@@ -1168,7 +1168,7 @@ public final class ChristmasTreeRenderer3D {
             // Light organic snow dusting on scalloped branch tips (leaves green needles clear)
             "  float snowNoise = 0.5 + 0.5 * sin(vWorld.x * 32.0 + vWorld.y * 18.0 + n1 * 0.9);\n" +
             "  float tipBand = smoothstep(0.68, 0.92, vFrondUv.y + (snowNoise - 0.5) * 0.14);\n" +
-            "  float frondMask = smoothstep(1.0, 0.35, abs(vFrondUv.x));\n" +
+            "  float frondMask = 1.0 - smoothstep(0.35, 1.0, abs(vFrondUv.x));\n" +
             "  float snowAmt = tipBand * (0.55 + 0.45 * frondMask) * smoothstep(0.28, 0.65, vShadeBias) * smoothstep(0.20, 0.78, diff + 0.22);\n" +
             "  vec3 snowCol = mix(vec3(0.82, 0.90, 0.98), vec3(0.98, 0.99, 1.0), diff);\n" +
             "  col = mix(col, snowCol, clamp(snowAmt * 0.76, 0.0, 0.82));\n" +
@@ -1184,7 +1184,7 @@ public final class ChristmasTreeRenderer3D {
             "attribute vec3 aUvNorm;\n" +
             "uniform vec2 uScale;\n" +
             "uniform vec2 uOffset;\n" +
-            "uniform vec2 uCam;\n" +
+            "uniform mediump vec2 uCam;\n" +
             "varying float vAcross;\n" +
             "varying float vAlong;\n" +
             "varying float vNx;\n" +
@@ -1206,7 +1206,7 @@ public final class ChristmasTreeRenderer3D {
             "uniform float uTheme;\n" +
             "void main() {\n" +
             "  float bristle = sin(vAlong * 95.0 + sin(vAcross * 7.5) * 2.2);\n" +
-            "  float fur = smoothstep(1.0, 0.18, abs(vAcross) + 0.30 * abs(bristle));\n" +
+            "  float fur = 1.0 - smoothstep(0.18, 1.0, abs(vAcross) + 0.30 * abs(bristle));\n" +
             "  if (fur < 0.04) discard;\n" +
             "  float shimmer = 0.5 + 0.5 * sin(vAlong * 36.0 + uTime * 2.8 + uCam.x * 4.0 + bristle);\n" +
             "  vec3 baseCol = (uTheme >= 1.5)\n" +
@@ -1225,7 +1225,7 @@ public final class ChristmasTreeRenderer3D {
             "attribute vec4 aColor;\n" +
             "uniform vec2 uScale;\n" +
             "uniform vec2 uOffset;\n" +
-            "uniform vec2 uCam;\n" +
+            "uniform mediump vec2 uCam;\n" +
             "uniform float uPointSize;\n" +
             "varying vec4 vColor;\n" +
             "void main() {\n" +
@@ -1242,8 +1242,8 @@ public final class ChristmasTreeRenderer3D {
             "  vec2 p = gl_PointCoord - vec2(0.5);\n" +
             "  float r = length(p) * 2.0;\n" +
             "  if (r > 1.0) discard;\n" +
-            "  float halo = smoothstep(1.0, 0.14, r) * 0.58;\n" +
-            "  float core = smoothstep(0.48, 0.10, r);\n" +
+            "  float halo = (1.0 - smoothstep(0.14, 1.0, r)) * 0.58;\n" +
+            "  float core = 1.0 - smoothstep(0.10, 0.48, r);\n" +
             "  vec3 col = mix(vColor.rgb, vec3(1.0), core * 0.52);\n" +
             "  float a = clamp(halo + core, 0.0, 1.0) * vColor.a;\n" +
             "  gl_FragColor = vec4(col, a);\n" +
@@ -1255,7 +1255,7 @@ public final class ChristmasTreeRenderer3D {
             "attribute vec3 aColor;\n" +
             "uniform vec2 uScale;\n" +
             "uniform vec2 uOffset;\n" +
-            "uniform vec2 uCam;\n" +
+            "uniform mediump vec2 uCam;\n" +
             "varying vec3 vUvSeed;\n" +
             "varying vec3 vColor;\n" +
             "void main() {\n" +
@@ -1282,7 +1282,7 @@ public final class ChristmasTreeRenderer3D {
             "  float r2 = dot(uv, uv);\n" +
             "  if (r2 > 1.36) discard;\n" +
             "  if (r2 > 1.0) {\n" +
-            "    float glow = smoothstep(1.18, 0.98, sqrt(r2)) * 0.28;\n" +
+            "    float glow = (1.0 - smoothstep(0.98, 1.18, sqrt(r2))) * 0.28;\n" +
             "    if (glow < 0.01) discard;\n" +
             "    gl_FragColor = vec4(0.02, 0.05, 0.03, glow);\n" +
             "    return;\n" +
@@ -1302,7 +1302,7 @@ public final class ChristmasTreeRenderer3D {
             "  float spec = pow(max(dot(n, halfV), 0.0001), 28.0);\n" +
             "  float fresnel = pow(max(1.0 - nz, 0.0001), 2.4);\n" +
             "  vec3 col = base + vec3(1.0) * spec * 0.85 + mix(vColor, vec3(0.85, 0.95, 1.0), 0.5) * fresnel * 0.42;\n" +
-            "  float edge = smoothstep(1.0, 0.93, sqrt(max(r2, 0.0001)));\n" +
+            "  float edge = 1.0 - smoothstep(0.93, 1.0, sqrt(max(r2, 0.0001)));\n" +
             "  gl_FragColor = vec4(col, edge);\n" +
             "}\n";
 
@@ -1310,7 +1310,7 @@ public final class ChristmasTreeRenderer3D {
             "attribute vec4 aPosUv;\n" +
             "uniform vec2 uScale;\n" +
             "uniform vec2 uOffset;\n" +
-            "uniform vec2 uCam;\n" +
+            "uniform mediump vec2 uCam;\n" +
             "uniform float uDepth;\n" +
             "varying vec2 vUv;\n" +
             "void main() {\n" +
@@ -1325,7 +1325,6 @@ public final class ChristmasTreeRenderer3D {
             "uniform float uTime;\n" +
             "void main() {\n" +
             "  float pulse = 0.85 + 0.15 * sin(uTime * 2.8);\n" +
-            // Rotate coords lightly or keep vertical apex at top (angle 0 along +Y)
             "  float r = length(vUv);\n" +
             "  if (r > 1.0) discard;\n" +
             "  if (r < 0.01) {\n" +
@@ -1333,16 +1332,13 @@ public final class ChristmasTreeRenderer3D {
             "    return;\n" +
             "  }\n" +
             "  float ang = atan(vUv.x, vUv.y + 0.0001);\n" +
-            "  float sector = 1.256637;\n" + // 2*PI/5
+            "  float sector = 1.256637;\n" +
             "  float aMod = mod(ang + 3.1415926 + sector * 0.5, sector) - sector * 0.5;\n" +
             "  float absA = abs(aMod);\n" +
-            // Star boundary connecting outer apex (0.58 at a=0) to inner valley (0.24 at a=PI/5=0.6283185)
             "  float rStar = (0.58 * 0.24 * 0.587785) / (0.24 * sin(0.6283185 - absA) + 0.58 * sin(absA));\n" +
-            "  float inside = smoothstep(rStar + 0.025, rStar - 0.015, r);\n" +
-            // 3D beveled facet shading across ridge of each arm
+            "  float inside = 1.0 - smoothstep(rStar - 0.015, rStar + 0.025, r);\n" +
             "  float facet = (aMod >= 0.0) ? 1.0 : 0.70;\n" +
             "  vec3 starCol = mix(vec3(0.96, 0.64, 0.14), vec3(1.0, 0.96, 0.58), facet * (1.0 - r * 0.45));\n" +
-            // Warm golden halo + rotating diffraction spikes
             "  float halo = exp(-r * 3.8) * 0.72 * pulse;\n" +
             "  float ray1 = exp(-abs(sin(ang * 2.0 + uTime * 0.35)) * 18.0) * exp(-r * 2.6) * 0.45 * pulse;\n" +
             "  vec3 col = mix(vec3(1.0, 0.86, 0.35), starCol, inside);\n" +
@@ -1356,7 +1352,7 @@ public final class ChristmasTreeRenderer3D {
             "attribute vec3 aInfo;\n" +
             "uniform vec2 uScale;\n" +
             "uniform vec2 uOffset;\n" +
-            "uniform vec2 uCam;\n" +
+            "uniform mediump vec2 uCam;\n" +
             "varying vec2 vUv;\n" +
             "varying float vDir;\n" +
             "varying float vPhase;\n" +
@@ -1385,7 +1381,6 @@ public final class ChristmasTreeRenderer3D {
             "void main() {\n" +
             "  vec2 p = vec2(vUv.x * vDir, vUv.y);\n" +
             "  float earWiggle = sin(uTime * 3.4 + vPhase * 2.5) * 0.06;\n" +
-            // SDF parts
             "  float dTail = sdEllipse(p, vec2(-0.46, -0.34), vec2(0.14, 0.14), 0.0);\n" +
             "  float dBody = sdEllipse(p, vec2(-0.10, -0.28), vec2(0.32, 0.34), -0.18);\n" +
             "  float dPaw  = sdEllipse(p, vec2(0.20, -0.54), vec2(0.14, 0.09), 0.0);\n" +
@@ -1393,33 +1388,26 @@ public final class ChristmasTreeRenderer3D {
             "  float dEarL = sdEllipse(p, vec2(-0.02, 0.48), vec2(0.085, 0.26), 0.24 + earWiggle);\n" +
             "  float dEarR = sdEllipse(p, vec2(0.14, 0.50), vec2(0.085, 0.27), -0.05 - earWiggle * 0.5);\n" +
             "  float dBunny = min(min(dTail, dBody), min(min(dPaw, dHead), min(dEarL, dEarR)));\n" +
-            // Contact shadow below bunny
             "  vec2 sh = vec2((p.x + 0.02) / 0.44, (p.y + 0.64) / 0.09);\n" +
             "  float shadowAlpha = exp(-dot(sh, sh) * 2.2) * 0.42;\n" +
-            "  float bodyAlpha = smoothstep(0.04, -0.03, dBunny);\n" +
+            "  float bodyAlpha = 1.0 - smoothstep(-0.03, 0.04, dBunny);\n" +
             "  if (bodyAlpha < 0.01 && shadowAlpha < 0.01) discard;\n" +
-            // Snowy cream-white fur with soft cool underside shadow
             "  vec3 topFur = (uTheme >= 1.5) ? vec3(1.0, 0.98, 0.94) : vec3(0.97, 0.98, 1.0);\n" +
             "  vec3 botFur = vec3(0.70, 0.80, 0.92);\n" +
             "  float furGrad = clamp((p.y + 0.58) / 1.15, 0.0, 1.0);\n" +
             "  vec3 col = mix(botFur, topFur, furGrad);\n" +
-            // Pale pink inner ears
             "  float dInL = sdEllipse(p, vec2(-0.02, 0.48), vec2(0.042, 0.17), 0.24 + earWiggle);\n" +
             "  float dInR = sdEllipse(p, vec2(0.14, 0.50), vec2(0.042, 0.17), -0.05 - earWiggle * 0.5);\n" +
-            "  float inEar = smoothstep(0.04, -0.04, min(dInL, dInR));\n" +
+            "  float inEar = 1.0 - smoothstep(-0.04, 0.04, min(dInL, dInR));\n" +
             "  col = mix(col, vec3(0.96, 0.72, 0.78), inEar * 0.85);\n" +
-            // Soft rosy cheek blush
-            "  float cheek = smoothstep(0.14, 0.0, length(p - vec2(0.24, 0.02)));\n" +
+            "  float cheek = 1.0 - smoothstep(0.0, 0.14, length(p - vec2(0.24, 0.02)));\n" +
             "  col = mix(col, vec3(0.98, 0.74, 0.78), cheek * 0.35);\n" +
-            // Cute pink nose
-            "  float nose = smoothstep(0.042, 0.015, length(p - vec2(0.41, 0.04)));\n" +
+            "  float nose = 1.0 - smoothstep(0.015, 0.042, length(p - vec2(0.41, 0.04)));\n" +
             "  col = mix(col, vec3(0.96, 0.54, 0.64), nose);\n" +
-            // Glossy dark eye + tiny catchlight
-            "  float eye = smoothstep(0.048, 0.022, length(p - vec2(0.25, 0.14)));\n" +
+            "  float eye = 1.0 - smoothstep(0.022, 0.048, length(p - vec2(0.25, 0.14)));\n" +
             "  col = mix(col, vec3(0.08, 0.09, 0.14), eye);\n" +
-            "  float glint = smoothstep(0.018, 0.004, length(p - vec2(0.24, 0.155)));\n" +
+            "  float glint = 1.0 - smoothstep(0.004, 0.018, length(p - vec2(0.24, 0.155)));\n" +
             "  col = mix(col, vec3(1.0), glint);\n" +
-            // Composite bunny over ground shadow
             "  vec3 finalCol = mix(vec3(0.04, 0.08, 0.18), col, bodyAlpha);\n" +
             "  float finalAlpha = max(bodyAlpha, shadowAlpha);\n" +
             "  gl_FragColor = vec4(finalCol, finalAlpha);\n" +
